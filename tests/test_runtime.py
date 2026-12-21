@@ -139,7 +139,7 @@ fn main() {
         code, _ = erase((ROOT / 'examples/bounded_queue.rt').read_text())
         result = self.compile(code)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, 'delivered=256\\n')
+        self.assertEqual(result.stdout, 'delivered=256\n')
 
     def test_notify_before_wait_and_scope_drop(self):
         result = self.compile('''
