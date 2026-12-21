@@ -19,7 +19,8 @@ pub mod __rattlec_std {
 
     pub mod preview_prelude {
         pub use ::std::process::abort;
-        pub use super::vec::{ZeroedVec, ExtendZeroed};
+        pub use super::vec::{ZeroedVec, ExtendZeroed, FallibleVec};
+        pub use super::string::FallibleString;
         #[cfg(unix)]
         pub use ::std::os::unix::ffi::OsStrExt;
         use ::std::collections::{BTreeMap, HashMap, LinkedList, VecDeque};
@@ -49,10 +50,88 @@ pub mod __rattlec_std {
         pub use ::std::alloc::*;
         // Host allocator, without Rattle's kept-block reuse or heap accounting.
         pub use ::std::alloc::System as Heap;
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub struct AllocError;
+        impl From<::std::collections::TryReserveError> for AllocError {
+            fn from(_: ::std::collections::TryReserveError) -> Self { Self }
+        }
+        impl ::std::fmt::Display for AllocError {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                f.write_str("allocation failed")
+            }
+        }
+        impl ::std::error::Error for AllocError {}
+    }
+
+    pub mod clone {
+        pub use ::std::clone::*;
+        // Proof marker: preview cannot establish the exact-clone law.
+        // No unsafe operation or optimization relies on this marker.
+        pub trait ExactClone {}
+        impl<T: ?Sized> ExactClone for T {}
+    }
+
+    pub mod string {
+        pub use ::std::string::*;
+        use super::alloc::AllocError;
+        pub trait FallibleString {
+            fn try_push(&mut self, ch: char) -> Result<(), AllocError>;
+            fn try_push_str(&mut self, text: &str) -> Result<(), AllocError>;
+        }
+        impl FallibleString for String {
+            fn try_push(&mut self, ch: char) -> Result<(), AllocError> {
+                self.try_reserve(ch.len_utf8())?;
+                self.push(ch);
+                Ok(())
+            }
+            fn try_push_str(&mut self, text: &str) -> Result<(), AllocError> {
+                self.try_reserve(text.len())?;
+                self.push_str(text);
+                Ok(())
+            }
+        }
     }
 
     pub mod vec {
         pub use ::std::vec::*;
+
+        use super::alloc::AllocError;
+
+        pub trait FallibleVec<T> {
+            fn try_push(&mut self, value: T) -> Result<(), T>;
+            fn try_insert(&mut self, index: usize, value: T) -> Result<(), T>;
+            fn try_extend_from_copies(&mut self, values: &[T]) -> Result<(), AllocError> where T: Copy;
+            fn try_extend_from_slice(&mut self, values: &[T]) -> Result<(), AllocError> where T: Clone;
+            fn try_resize(&mut self, len: usize, value: T) -> Result<(), AllocError> where T: Clone;
+        }
+        impl<T> FallibleVec<T> for Vec<T> {
+            fn try_push(&mut self, value: T) -> Result<(), T> {
+                if self.try_reserve(1).is_err() { return Err(value); }
+                self.push(value);
+                Ok(())
+            }
+            fn try_insert(&mut self, index: usize, value: T) -> Result<(), T> {
+                assert!(index <= self.len(), "index out of bounds");
+                if self.try_reserve(1).is_err() { return Err(value); }
+                self.insert(index, value);
+                Ok(())
+            }
+            fn try_extend_from_copies(&mut self, values: &[T]) -> Result<(), AllocError> where T: Copy {
+                self.try_reserve(values.len())?;
+                self.extend_from_slice(values);
+                Ok(())
+            }
+            fn try_extend_from_slice(&mut self, values: &[T]) -> Result<(), AllocError> where T: Clone {
+                self.try_reserve(values.len())?;
+                self.extend_from_slice(values);
+                Ok(())
+            }
+            fn try_resize(&mut self, len: usize, value: T) -> Result<(), AllocError> where T: Clone {
+                self.try_reserve(len.saturating_sub(self.len()))?;
+                self.resize(len, value);
+                Ok(())
+            }
+        }
 
         pub trait Zeroable: Sized {
             fn zeroed() -> Self;
@@ -119,6 +198,86 @@ pub mod __rattlec_std {
             float_from!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
             casts!(f32 => f32, f64, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
             casts!(f64 => f32, f64, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
+        }
+    }
+
+    pub mod hash {
+        pub use ::std::hash::*;
+
+        // Rattle's pinned wyhash-derived folded hasher, specified by
+        // library/third_party/wyhash/core/src/hash/fold.rt (3237c149).
+        // This independent implementation is not suitable for adversarial keys.
+        #[derive(Clone, Copy, Debug)]
+        pub struct FoldHasher(u64);
+        impl Default for FoldHasher {
+            fn default() -> Self { Self(0x243f6a8885a308d3) }
+        }
+        const FACTOR: u64 = 0x9e3779b97f4a7c15;
+        fn fold(one: u64, two: u64) -> u64 {
+            let product = u128::from(one) * u128::from(two);
+            ((product >> 64) ^ product) as u64
+        }
+        fn little(bytes: &[u8]) -> u64 {
+            bytes.iter().rev().fold(0, |acc, byte| (acc << 8) | u64::from(*byte))
+        }
+        impl FoldHasher {
+            fn short(&mut self, data: u64, count: u64) {
+                self.0 = fold(data ^ self.0, FACTOR ^ (count << 1));
+            }
+            fn long(&mut self, left: u64, right: u64) {
+                self.0 = fold(left ^ self.0.wrapping_add(16), right ^ FACTOR);
+            }
+        }
+        impl Hasher for FoldHasher {
+            fn finish(&self) -> u64 { self.0 }
+            fn write(&mut self, bytes: &[u8]) {
+                match bytes.len() {
+                    0 => self.short(0, 0),
+                    n @ 1..=3 => {
+                        let first = u64::from(bytes[0]);
+                        let middle = u64::from(bytes[n / 2]);
+                        let last = u64::from(bytes[n - 1]);
+                        self.short(first | middle << 8 | last << 16, n as u64);
+                    }
+                    n @ 4..=8 => self.short(little(&bytes[..4]) |
+                        little(&bytes[n - 4..]) << ((n - 4) * 8), n as u64),
+                    n => {
+                        let mut acc = self.0.wrapping_add(n as u64);
+                        let mut remaining = bytes;
+                        while remaining.len() > 16 {
+                            acc = fold(little(&remaining[..8]) ^ acc,
+                                little(&remaining[8..16]) ^ FACTOR);
+                            remaining = &remaining[16..];
+                        }
+                        // For a partial final block, overlap half-words with
+                        // the preceding whole block exactly as the algorithm defines.
+                        acc = fold(little(&bytes[n.saturating_sub(16)..n.max(16) - 8]) ^ acc,
+                            little(&bytes[n-8..]) ^ FACTOR);
+                        self.0 = acc;
+                    }
+                }
+            }
+            fn write_u8(&mut self, value: u8) { self.short(u64::from(value) * 0x10101, 1); }
+            fn write_u16(&mut self, value: u16) {
+                let word = u64::from(value);
+                self.short(word | (word >> 8) << 16, 2);
+            }
+            fn write_u32(&mut self, value: u32) { self.short(u64::from(value), 4); }
+            fn write_u64(&mut self, value: u64) { self.short(value, 8); }
+            fn write_u128(&mut self, value: u128) { self.long(value as u64, (value >> 64) as u64); }
+            fn write_usize(&mut self, value: usize) { self.write_u64(value as u64); }
+            fn write_i8(&mut self, value: i8) { self.write_u8(value as u8); }
+            fn write_i16(&mut self, value: i16) { self.write_u16(value as u16); }
+            fn write_i32(&mut self, value: i32) { self.write_u32(value as u32); }
+            fn write_i64(&mut self, value: i64) { self.write_u64(value as u64); }
+            fn write_i128(&mut self, value: i128) { self.write_u128(value as u128); }
+            fn write_isize(&mut self, value: isize) { self.write_usize(value as usize); }
+        }
+
+        pub fn hash_one<T: Hash>(value: &T) -> u64 {
+            let mut hasher = FoldHasher::default();
+            value.hash(&mut hasher);
+            hasher.finish()
         }
     }
 
