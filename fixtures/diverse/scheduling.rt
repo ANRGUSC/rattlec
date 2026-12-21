@@ -1,0 +1,73 @@
+pub fn app_delay(prior: u32, period: u32, now: u32) -> u32 {
+    let wake = prior.wrapping_add(period);
+    if now < prior { if wake < prior && wake > now { 1 } else { 0 } } else if wake < prior || wake > now { 1 } else { 0 }
+}
+
+pub fn app_idle(priority: u32, peers: u32, gap: u32) -> u32 {
+    if priority == 0 && peers <= 1 { gap } else { 0 }
+}
+
+// x=entry tick, y=current tick. z packs a changed-overflow flag in bit 31 over a 31-bit finite wait.
+pub fn app_timeout(x: u32, y: u32, z: u32) -> u32 {
+    if ((z >> 31) != 0 && y >= x) || y.wrapping_sub(x) >= (z & 2147483647) { 1 } else { 0 }
+}
+
+pub fn app_state(running: u32, suspended: u32) -> u32 {
+    if running == 0 { 0 } else if suspended != 0 { 1 } else { 2 }
+}
+
+pub fn app_inherit(holder: u32, waiter: u32) -> u32 {
+    (holder & 31).max(waiter & 31)
+}
+
+pub fn app_disinherit(current: u32, base: u32, held: u32) -> u32 {
+    if held == 1 { base & 31 } else { current & 31 }
+}
+
+pub fn app_unblock(count: u32, head: u32) -> u32 {
+    if count == 0 { 4294967295 } else { head }
+}
+
+pub fn app_event(priority: u32) -> u32 {
+    32 - (priority & 31)
+}
+
+pub fn app_yield_ok(boot: u32, interrupt: u32, idle_task: u32) -> u32 {
+    if boot == 0 && interrupt == 0 && idle_task == 0 { 1 } else { 0 }
+}
+
+pub fn app_resched(unlocked: u32, interrupt: u32) -> u32 {
+    if unlocked != 0 && interrupt == 0 { 1 } else { 0 }
+}
+
+pub fn app_order(now: u32, prior: u32) -> u32 {
+    let d = now.wrapping_sub(prior);
+    if d > 2147483647 { 0 } else if d == 0 || d == 2147483647 { 1 } else { 2 }
+}
+
+pub fn app_elapsed(now: u32, prior: u32) -> u32 {
+    let d = now.wrapping_sub(prior);
+    if d > 2147483647 { 4294967295 } else { d }
+}
+
+pub fn app_since(now: u32, prior: u32) -> u32 {
+    now.saturating_sub(prior)
+}
+
+pub fn app_period(hz: u32) -> u32 {
+    let f = hz.max(1);
+    if f >= 32768 { 1 } else { (32768 + f / 2) / f }
+}
+
+pub fn app_ticks(ms: u32) -> u32 {
+    ((ms & 65535) * 4096 + 124) / 125
+}
+
+pub fn app_extend(half: u32, timer: u32) -> u32 {
+    let upper = (half & 65535) << 15;
+    upper + ((upper & 32768) ^ (timer & 65535))
+}
+
+pub fn app_retry(now: u32, expiry: u32, fast: u32) -> u32 {
+    if fast != 0 { 0 } else if now >= expiry { now.wrapping_sub(expiry).wrapping_add(10) } else { 4294967295 }
+}

@@ -1,0 +1,108 @@
+// Packed little-endian Q7 lanes. Signed scalar outputs use low byte except for dot.
+pub fn _s(x: u32) -> u32 {
+    ((x & 255) ^ 128).wrapping_sub(128)
+}
+
+pub fn _clip(x: u32) -> u32 {
+    if x < 128 { x } else if x < 2147483648 { 127 } else if x < 4294967168 { 128 } else { x & 255 }
+}
+
+pub fn _mag(x: u32) -> u32 {
+    let a = x & 255;
+    if a <= 127 { a } else { (256 - a).min(127) }
+}
+
+pub fn _prod(x: u32, y: u32) -> u32 {
+    _s(x).wrapping_mul(_s(y))
+}
+
+pub fn _floor(x: u32) -> u32 {
+    _clip(((x >> 7) ^ 16777216).wrapping_sub(16777216))
+}
+
+pub fn _min(a: u32, b: u32, c: u32) -> u32 {
+    if a <= b && a <= c { 0 } else if b <= c { 1 } else { 2 }
+}
+
+pub fn app_abs(x: u32) -> u32 {
+    _mag(x)
+}
+
+pub fn app_add(x: u32, y: u32) -> u32 {
+    _clip(_s(x).wrapping_add(_s(y)))
+}
+
+pub fn app_sub(x: u32, y: u32) -> u32 {
+    _clip(_s(x).wrapping_sub(_s(y)))
+}
+
+pub fn app_mul(x: u32, y: u32) -> u32 {
+    _floor(_prod(x,y))
+}
+
+pub fn app_shift(x: u32) -> u32 {
+    _clip(_s(x) << 2)
+}
+
+pub fn app_scale(x: u32, y: u32) -> u32 {
+    (_prod(x,y) >> 8) & 255
+}
+
+pub fn app_dot(x: u32, y: u32) -> u32 {
+    _prod(x,y).wrapping_add(_prod(x >> 8,y >> 8))
+}
+
+pub fn app_mean(x: u32) -> u32 {
+    let sum = _s(x).wrapping_add(_s(x >> 8)).wrapping_add(_s(x >> 16)).wrapping_add(_s(x >> 24));
+    let adjust = if sum >= 2147483648 { 3 } else { 0 };
+    (sum.wrapping_add(adjust) >> 2) & 255
+}
+
+pub fn app_power(x: u32) -> u32 {
+    let a = x >> 8;
+    let b = x >> 16;
+    _prod(x,x).wrapping_add(_prod(a,a)).wrapping_add(_prod(b,b))
+}
+
+pub fn app_minidx(x: u32) -> u32 {
+    let v = x ^ 8421504;
+    _min(v & 255, (v >> 8) & 255, (v >> 16) & 255)
+}
+
+pub fn app_maxval(x: u32) -> u32 {
+    let v = x ^ 8421504;
+    (v & 255).max((v >> 8) & 255).max((v >> 16) & 255) ^ 128
+}
+
+pub fn app_absmax(x: u32) -> u32 {
+    _mag(x).max(_mag(x >> 8)).max(_mag(x >> 16))
+}
+
+pub fn app_absmin(x: u32) -> u32 {
+    _min(_mag(x),_mag(x >> 8),_mag(x >> 16))
+}
+
+pub fn app_fir(x: u32, y: u32) -> u32 {
+    _floor(app_dot(x,y))
+}
+
+pub fn app_conv(x: u32, y: u32) -> u32 {
+    let a = _floor(_prod(x,y));
+    let b = _floor(_prod(x,y >> 8).wrapping_add(_prod(x >> 8,y)));
+    let c = _floor(_prod(x >> 8,y >> 8));
+    a | (b << 8) | (c << 16)
+}
+
+pub fn app_corr(x: u32, y: u32) -> u32 {
+    app_conv(x, ((y & 255) << 8) | ((y >> 8) & 255))
+}
+
+pub fn app_mag(x: u32) -> u32 {
+    let a = ((x & 65535) ^ 32768).wrapping_sub(32768);
+    let b = ((x >> 16) ^ 32768).wrapping_sub(32768);
+    a.wrapping_mul(a).wrapping_add(b.wrapping_mul(b)) >> 17
+}
+
+pub fn app_quant(x: u32) -> u32 {
+    ((x >> 8) & 255) | ((x >> 16) & 65280)
+}

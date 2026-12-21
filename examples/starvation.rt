@@ -1,0 +1,28 @@
+// Design example A. Compile only. greedy never returns.
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+
+static LOCK: AtomicU32 = AtomicU32::new(0);
+static GRANTS_L: AtomicU32 = AtomicU32::new(0);
+
+#[total]
+fn greedy() {
+    loop {
+        while LOCK.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).is_err() {}
+        GRANTS_L.fetch_add(1, Ordering::SeqCst);
+        LOCK.store(0, Ordering::SeqCst);
+    }
+}
+
+#[total]
+fn waiter() -> u32 {
+    while LOCK.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).is_err() {}
+    LOCK.store(0, Ordering::SeqCst);
+    0
+}
+
+#[total]
+fn main() -> u8 {
+    thread::join(|| { greedy() }, || waiter());
+    0
+}

@@ -1,0 +1,89 @@
+pub fn app_probe(hash: u32, pos: u32) -> u32 {
+    pos.wrapping_sub(hash & 255) & 255
+}
+
+pub fn app_position(index: u32, hash: u32) -> u32 {
+    ((hash << 16) | (index & 65535)).wrapping_add(1)
+}
+
+pub fn app_lookup(pairs: u32, key: u32) -> u32 {
+    let k = key & 255;
+    if (pairs & 255) == k { (pairs >> 8) & 255 } else if ((pairs >> 16) & 255) == k { pairs >> 24 } else { 4294967295 }
+}
+
+pub fn app_pop(heap: u32) -> u32 {
+    let a = (heap >> 8) & 255;
+    let b = (heap >> 16) & 255;
+    a.max(b) | (a.min(b) << 8)
+}
+
+pub fn app_push(heap: u32, value: u32) -> u32 {
+    let a = heap & 255;
+    let b = value & 255;
+    a.max(b) | (heap & 65280) | (a.min(b) << 16)
+}
+
+pub fn app_swap(data: u32, index: u32) -> u32 {
+    let n = (index & 3) * 8;
+    ((data & !(255 << n)) | ((data >> 24) << n)) & 16777215
+}
+
+pub fn app_insert(data: u32, index: u32, byte: u32) -> u32 {
+    let n = (index & 3) * 8;
+    let low = (1 << n) - 1;
+    (data & low) | ((byte & 255) << n) | ((data & !low) << 8)
+}
+
+pub fn app_erase(data: u32, index: u32) -> u32 {
+    let n = (index & 3) * 8;
+    let low = (1 << n) - 1;
+    (data & low) | ((data >> 8) & !low)
+}
+
+pub fn app_copy(data: u32, src: u32, dst: u32) -> u32 {
+    let bit = (data >> (src & 31)) & 1;
+    let n = dst & 31;
+    (data & !(1 << n)) | (bit << n)
+}
+
+pub fn _mask(n: u32) -> u32 {
+    if n >= 32 { 4294967295 } else { (1 << n) - 1 }
+}
+
+pub fn app_toggle(data: u32, a: u32, b: u32) -> u32 {
+    data ^ (_mask(a) ^ _mask(b))
+}
+
+pub fn app_subset(a: u32, b: u32) -> u32 {
+    if (a & !b) == 0 { 1 } else { 0 }
+}
+
+pub fn app_difference(a: u32, b: u32) -> u32 {
+    a & !b
+}
+
+pub fn app_ones(value: u32) -> u32 {
+    let x = value & 255;
+    let y = x - ((x >> 1) & 85);
+    let z = (y & 51) + ((y >> 2) & 51);
+    (z + (z >> 4)) & 15
+}
+
+pub fn app_inside(origin: u32, size: u32, point: u32) -> u32 {
+    let dx = (point & 255).wrapping_sub(origin & 255);
+    let dy = ((point >> 8) & 255).wrapping_sub((origin >> 8) & 255);
+    if dx < (size & 255) && dy < ((size >> 8) & 255) { 1 } else { 0 }
+}
+
+pub fn app_intersection(a: u32, b: u32) -> u32 {
+    let x = a & 255;
+    let y = b & 255;
+    let end = (x + ((a >> 8) & 255)).min(y + ((b >> 8) & 255));
+    end.saturating_sub(x.max(y))
+}
+
+pub fn app_center(origin: u32, size: u32) -> u32 {
+    let x = (origin & 255) + ((size & 255).saturating_sub(1) >> 1);
+    let y = ((origin >> 8) & 255) + (((size >> 8) & 255).saturating_sub(1) >> 1);
+    x | (y << 16)
+}

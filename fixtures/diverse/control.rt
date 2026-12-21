@@ -1,0 +1,84 @@
+// Q15 inputs: current and previous errors in x, second prior and previous output in y.
+pub fn _q(x: u32) -> u32 {
+    ((x & 65535) ^ 32768).wrapping_sub(32768)
+}
+
+pub fn _half(x: u32) -> u32 {
+    (x >> 1) | (x & 2147483648)
+}
+
+pub fn app_pid(x: u32, y: u32) -> u32 {
+    let t = (_q(x) << 2).wrapping_sub(_q(x >> 16) << 1).wrapping_add(_q(y)).wrapping_add(_q(y >> 16) << 3);
+    let v = ((t >> 3) ^ 268435456).wrapping_sub(268435456);
+    if v <= 32767 { v } else if v < 2147483648 { 32767 } else if v < 4294934528 { 32768 } else { v & 65535 }
+}
+
+pub fn app_park(x: u32, y: u32) -> u32 {
+    _half(x).wrapping_add(_half(y))
+}
+
+pub fn app_inverse(x: u32, y: u32) -> u32 {
+    _half(x).wrapping_sub(_half(y))
+}
+
+pub fn app_servo_angle(x: u32) -> u32 {
+    544 + (x.min(180) * 1856) / 180
+}
+
+pub fn app_servo_ticks(x: u32) -> u32 {
+    (x.max(544).min(2400) - 2) * 2
+}
+
+pub fn app_servo_read(x: u32) -> u32 {
+    ((x.max(544).min(2400) - 543) * 180) / 1856
+}
+
+pub fn app_calibrate(x: u32) -> u32 {
+    ((x & 1023) * 255) / 1023
+}
+
+pub fn app_adc_mv(x: u32, y: u32) -> u32 {
+    ((x & 4095) * (y & 65535)) >> 12
+}
+
+pub fn app_pwm_us(x: u32) -> u32 {
+    x / 16
+}
+
+pub fn app_lerp(x: u32, y: u32, z: u32) -> u32 {
+    let a = x & 255;
+    let b = y & 255;
+    let d = (a.abs_diff(b) * ((z & 255) + 1)) >> 8;
+    if a <= b { a + d } else { a.wrapping_sub(d) }
+}
+
+pub fn app_ease(x: u32) -> u32 {
+    let v = x & 255;
+    let f = v.min(255 - v);
+    let u = ((f * (f + 1)) >> 8) << 1;
+    if v < 128 { u } else { 255 - u }
+}
+
+pub fn app_triangle(x: u32) -> u32 {
+    let v = x & 255;
+    v.min(255 - v) << 1
+}
+
+pub fn app_square(x: u32, y: u32) -> u32 {
+    let w = y & 255;
+    if (x & 255) < w || w == 255 { 255 } else { 0 }
+}
+
+pub fn app_beat(x: u32, y: u32, z: u32) -> u32 {
+    x.wrapping_sub(y).wrapping_mul(z & 65535).wrapping_mul(280) >> 16
+}
+
+pub fn app_dim(x: u32) -> u32 {
+    let v = x & 255;
+    if v == 0 { 0 } else { ((v * v) >> 8) + 1 }
+}
+
+pub fn app_bright(x: u32) -> u32 {
+    let v = 255 - (x & 255);
+    255 - ((v * (v + 1)) >> 8)
+}

@@ -1,0 +1,79 @@
+// Addresses and multibyte fields are big-endian numeric values. Prefix lengths clamp to 32.
+pub fn app_unicast(addr: u32) -> u32 {
+    if addr == 0 || addr == 4294967295 || (addr >> 28) == 14 { 0 } else { 1 }
+}
+
+pub fn app_netmask(prefix: u32) -> u32 {
+    let n = prefix.min(32);
+    if n == 0 { 0 } else { 4294967295 << (32 - n) }
+}
+
+pub fn app_broadcast(addr: u32, prefix: u32) -> u32 {
+    if prefix >= 31 { 0 } else { addr | (4294967295 >> prefix) }
+}
+
+pub fn app_contains(subnet: u32, addr: u32, prefix: u32) -> u32 {
+    if ((subnet ^ addr) & app_netmask(prefix)) == 0 { 1 } else { 0 }
+}
+
+pub fn app_iplen(bytes: u32, ihl: u32, total: u32) -> u32 {
+    let size = total & 65535;
+    if bytes >= 20 && bytes >= size && size >= ((ihl & 15) << 2) { 1 } else { 0 }
+}
+
+pub fn app_fragment(flags: u32) -> u32 {
+    (flags << 3) & 65535
+}
+
+pub fn app_udplen(bytes: u32, declared: u32) -> u32 {
+    let n = declared & 65535;
+    if n >= 8 && n <= bytes { 1 } else { 0 }
+}
+
+pub fn app_segment(bytes: u32, header: u32, flags: u32) -> u32 {
+    let n = bytes & 65535;
+    let h = (header & 15) << 2;
+    n.saturating_sub(h) + (flags & 1) + ((flags >> 1) & 1)
+}
+
+pub fn app_seq(a: u32, b: u32) -> u32 {
+    let d = a.wrapping_sub(b);
+    if d == 0 { 1 } else if d < 2147483648 { 2 } else { 0 }
+}
+
+pub fn app_checksum(sum: u32) -> u32 {
+    let t = (sum >> 16) + (sum & 65535);
+    (t >> 16) + (t & 65535)
+}
+
+pub fn app_combine(a: u32, b: u32, c: u32) -> u32 {
+    app_checksum((a & 65535) + (b & 65535) + (c & 65535))
+}
+
+pub fn app_mac(first: u32) -> u32 {
+    if (first & 1) == 0 { 1 } else { 0 }
+}
+
+pub fn app_key(mode: u32) -> u32 {
+    match mode & 3 { 0 => 0, 1 => 1, 2 => 5, _ => 9 }
+}
+
+pub fn app_security(mode: u32, suppressed: u32) -> u32 {
+    let base = if (suppressed & 1) == 1 { 1 } else { 5 };
+    base + app_key(mode)
+}
+
+pub fn app_rto(rtt: u32, dev: u32) -> u32 {
+    ((rtt & 65535) + ((dev & 65535) * 4).max(5)).max(10).min(10000)
+}
+
+pub fn app_sample(old: u32, dev: u32, measured: u32) -> u32 {
+    let x = measured & 65535;
+    let r = ((old & 65535) * 7 + x + 7) / 8;
+    let d = ((dev & 65535) * 3 + r.abs_diff(x) + 3) / 4;
+    (d << 16) | r
+}
+
+pub fn app_window(free: u32, scale: u32) -> u32 {
+    (free >> scale.min(14)).min(65535)
+}

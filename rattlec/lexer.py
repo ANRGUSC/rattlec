@@ -91,8 +91,18 @@ def _is_antt(tokens: list[Token]) -> bool:
     prev = tokens[-1]
     if prev.text in CLAUSES or prev.text == "ghost":
         return True
-    if len(tokens) > 1 and (prev.kind == "ident" or prev.text == "*"):
-        return tokens[-2].text in ("requires", "ensures", "always")
+    if len(tokens) > 1:
+        keyword = tokens[-2].text
+        if prev.text == "!" and keyword == "prove":
+            return True
+        if prev.kind == "lifetime" and keyword == "for":
+            return True
+        if prev.kind == "ident" or prev.text == "*":
+            return keyword in CLAUSES or (
+                keyword == "*" and len(tokens) > 2 and tokens[-3].text in CLAUSES)
+        if (prev.text == "=" and tokens[-2].kind == "antt" and len(tokens) >= 5
+                and tokens[-5].text == "ghost"):
+            return True
     return (len(tokens) >= 3 and prev.text in (":", "=")
             and tokens[-3].text == "ghost")
 

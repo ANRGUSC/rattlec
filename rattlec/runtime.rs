@@ -1,0 +1,231 @@
+// Appended once per crate. Local definitions override the host's glob exports.
+#[allow(dead_code, unused_imports)]
+pub mod __rattlec_std {
+    pub use ::std::*;
+
+    pub mod lang {
+        pub mod rust {
+            pub use crate::__rattlec_std as native;
+        }
+    }
+
+    pub mod marker {
+        pub use ::std::marker::*;
+
+        // Proof-only markers. No unsafe operation relies on these implementations.
+        pub trait Model {}
+        #[cfg(not(rattlec_allow_unsafe))]
+        pub trait Owns {}
+        #[cfg(rattlec_allow_unsafe)]
+        pub unsafe trait Owns {}
+        pub trait Affine {}
+        impl<T: ?Sized> Affine for T {}
+    }
+
+    pub mod thread {
+        pub use ::std::thread::*;
+
+        fn builder(bytes: usize) -> Builder {
+            let b = Builder::new();
+            if bytes == 0 { b } else { b.stack_size(bytes) }
+        }
+
+        pub fn join<A: Send, B, F: FnOnce() -> A + Send, G: FnOnce() -> B>(
+            first: F, second: G,
+        ) -> (A, B) {
+            join_with_stack(0, first, second)
+        }
+
+        pub fn join_with_stack<A: Send, B, F: FnOnce() -> A + Send, G: FnOnce() -> B>(
+            bytes: usize, first: F, second: G,
+        ) -> (A, B) {
+            ::std::thread::scope(|scope| {
+                let child = builder(bytes).spawn_scoped(scope, first).expect("spawn failed");
+                let local = second();
+                (child.join().expect("child panicked"), local)
+            })
+        }
+
+        pub struct JoinHandle<T>(::std::thread::JoinHandle<T>);
+
+        impl<T> JoinHandle<T> {
+            pub fn join(self) -> T { self.0.join().expect("child panicked") }
+        }
+
+        pub fn spawn<T: Send + 'static, F: FnOnce() -> T + Send + 'static>(f: F) -> JoinHandle<T> {
+            spawn_with_stack(0, f)
+        }
+
+        pub fn spawn_with_stack<T: Send + 'static, F: FnOnce() -> T + Send + 'static>(
+            bytes: usize, f: F,
+        ) -> JoinHandle<T> {
+            JoinHandle(builder(bytes).spawn(f).expect("spawn failed"))
+        }
+
+        pub fn spawn_detached<F: FnOnce() + Send + 'static>(f: F) {
+            drop(spawn(f));
+        }
+
+        pub fn spawn_detached_with_stack<F: FnOnce() + Send + 'static>(bytes: usize, f: F) {
+            drop(spawn_with_stack(bytes, f));
+        }
+    }
+
+    pub mod sync {
+        pub use ::std::sync::*;
+        use ::std::{marker::PhantomData, ops::{Deref, DerefMut}};
+
+        // Numeric lock levels are ghost state. Keep their type distinction only.
+        pub enum Unleveled {}
+        pub enum Leveled {}
+        pub struct Mutex<T, L = Unleveled>(::std::sync::Mutex<T>, PhantomData<L>);
+
+        impl<T> Mutex<T> {
+            pub const fn new(value: T) -> Self {
+                Self(::std::sync::Mutex::new(value), PhantomData)
+            }
+        }
+
+        impl<T> Mutex<T, Leveled> {
+            pub const fn with_level(value: T) -> Self {
+                Self(::std::sync::Mutex::new(value), PhantomData)
+            }
+        }
+
+        impl<T, L> Mutex<T, L> {
+            pub fn lock(&self) -> MutexGuard<'_, T> {
+                MutexGuard(self.0.lock().expect("poisoned mutex"))
+            }
+            pub fn into_inner(self) -> T { self.0.into_inner().expect("poisoned mutex") }
+        }
+
+        impl<T: Default> Default for Mutex<T> {
+            fn default() -> Self { Self::new(T::default()) }
+        }
+
+        impl<T> From<T> for Mutex<T> {
+            fn from(value: T) -> Self { Self::new(value) }
+        }
+
+        pub struct MutexGuard<'a, T>(::std::sync::MutexGuard<'a, T>);
+
+        impl<T> MutexGuard<'_, T> {
+            pub fn unlock(self) { drop(self); }
+        }
+
+        impl<T> Deref for MutexGuard<'_, T> {
+            type Target = T;
+            fn deref(&self) -> &T { &self.0 }
+        }
+
+        impl<T> DerefMut for MutexGuard<'_, T> {
+            fn deref_mut(&mut self) -> &mut T { &mut self.0 }
+        }
+
+        pub mod atomic {
+            use ::std::sync::atomic as host;
+            pub use host::Ordering;
+            use Ordering::*;
+
+            // Rattle reads acquire and writes release, even for Relaxed.
+            fn read(o: Ordering) -> Ordering { if o == SeqCst { o } else { Acquire } }
+            fn write(o: Ordering) -> Ordering { if o == SeqCst { o } else { Release } }
+            fn modify(o: Ordering) -> Ordering { if o == SeqCst { o } else { AcqRel } }
+            pub fn fence(o: Ordering) { if o == SeqCst { host::fence(o); } }
+            pub fn compiler_fence(o: Ordering) { fence(o); }
+
+            macro_rules! atomic {
+                ($name:ident, $t:ty, $($op:ident),*) => {
+                    #[derive(Default)]
+                    pub struct $name(host::$name);
+                    impl From<$t> for $name {
+                        fn from(x: $t) -> Self { Self::new(x) }
+                    }
+                    impl $name {
+                        pub const fn new(x: $t) -> Self { Self(host::$name::new(x)) }
+                        pub fn into_inner(self) -> $t { self.0.into_inner() }
+                        pub fn get_mut(&mut self) -> &mut $t { self.0.get_mut() }
+                        pub fn load(&self, o: Ordering) -> $t { self.0.load(read(o)) }
+                        pub fn store(&self, x: $t, o: Ordering) { self.0.store(x, write(o)); }
+                        pub fn swap(&self, x: $t, o: Ordering) -> $t { self.0.swap(x, modify(o)) }
+                        $(
+                            pub fn $op(&self, x: $t, o: Ordering) -> $t {
+                                self.0.$op(x, modify(o))
+                            }
+                        )*
+                        pub fn compare_exchange(&self, old: $t, new: $t, ok: Ordering, fail: Ordering)
+                            -> Result<$t, $t>
+                        {
+                            let success = if fail == SeqCst { SeqCst } else { modify(ok) };
+                            self.0.compare_exchange(old, new, success, read(fail))
+                        }
+                        pub fn compare_exchange_weak(&self, old: $t, new: $t, ok: Ordering, fail: Ordering)
+                            -> Result<$t, $t>
+                        {
+                            // Rattle's weak CAS does not spuriously fail.
+                            self.compare_exchange(old, new, ok, fail)
+                        }
+                        pub fn fetch_update<F: FnMut($t) -> Option<$t>>(
+                            &self, set: Ordering, get: Ordering, mut f: F,
+                        ) -> Result<$t, $t> {
+                            let mut old = self.load(get);
+                            while let Some(new) = f(old) {
+                                match self.compare_exchange(old, new, set, get) {
+                                    Ok(value) => return Ok(value),
+                                    Err(found) => old = found,
+                                }
+                            }
+                            Err(old)
+                        }
+                        pub fn try_update<F: FnMut($t) -> Option<$t>>(
+                            &self, set: Ordering, get: Ordering, f: F,
+                        ) -> Result<$t, $t> {
+                            self.fetch_update(set, get, f)
+                        }
+                    }
+                };
+            }
+
+            macro_rules! integers {
+                ($($name:ident : $t:ty),*) => {$(
+                    atomic!($name, $t, fetch_add, fetch_sub, fetch_min, fetch_max,
+                            fetch_and, fetch_or, fetch_xor, fetch_nand);
+                )*};
+            }
+            integers!(AtomicU8:u8, AtomicU16:u16, AtomicU32:u32, AtomicU64:u64, AtomicUsize:usize,
+                      AtomicI8:i8, AtomicI16:i16, AtomicI32:i32, AtomicI64:i64, AtomicIsize:isize);
+            atomic!(AtomicBool, bool, fetch_and, fetch_or, fetch_xor, fetch_nand);
+            impl AtomicBool {
+                pub fn fetch_not(&self, o: Ordering) -> bool { self.fetch_xor(true, o) }
+            }
+        }
+    }
+
+    pub mod slot {
+        use ::std::mem::ManuallyDrop;
+
+        // The preview pays for a tag to check fullness at each access. Just as
+        // in Rattle, only clear() drops a stored value. Layout is not preserved.
+        pub struct Slot<T>(Option<ManuallyDrop<T>>);
+
+        impl<T> Slot<T> {
+            pub fn put(&mut self, value: T) { self.0 = Some(ManuallyDrop::new(value)); }
+            pub fn get(&self) -> &T { self.0.as_ref().expect("read of empty slot") }
+            pub fn get_mut(&mut self) -> &mut T { self.0.as_mut().expect("write to empty slot") }
+            pub fn clear(&mut self) { drop(self.take()); }
+            pub fn take(&mut self) -> T {
+                ManuallyDrop::into_inner(self.0.take().expect("take from empty slot"))
+            }
+        }
+
+        pub fn empty_array<T, const N: usize>() -> [Slot<T>; N] {
+            ::std::array::from_fn(|_| Slot(None))
+        }
+        pub fn from_array<T, const N: usize>(values: [T; N]) -> [Slot<T>; N] {
+            values.map(|x| Slot(Some(ManuallyDrop::new(x))))
+        }
+        pub fn take_array<T, const N: usize>(slots: &mut [Slot<T>; N]) -> [T; N] {
+            ::std::array::from_fn(|i| slots[i].take())
+        }
+    }
+}
