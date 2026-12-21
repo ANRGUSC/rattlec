@@ -97,7 +97,7 @@ def _is_antt(tokens: list[Token]) -> bool:
         keyword = tokens[-2].text
         if prev.text == "!" and keyword == "prove":
             return True
-        if prev.kind == "lifetime" and keyword == "for":
+        if prev.kind in ("lifetime", "literal") and keyword == "for":
             return True
         if prev.kind == "ident" or prev.text == "*":
             return keyword in CLAUSES or (
@@ -112,7 +112,10 @@ def _is_antt(tokens: list[Token]) -> bool:
 def tokenize(source: str, filename: str = "<input>", *, rattle: bool = False) -> list[Token]:
     """Skip comments/trivia. Offsets are Python string indices, lines start at one."""
     tokens: list[Token] = []
-    i, line = 0, 1
+    i, line = (1 if source.startswith("\ufeff") else 0), 1
+    # Rust permits a shebang before the first item, after an optional BOM.
+    if source.startswith("#!", i) and not source[i+2:].lstrip().startswith("["):
+        i = _line_end(source, i)
     try:
         while i < len(source):
             start = i

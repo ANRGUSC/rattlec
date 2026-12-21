@@ -37,7 +37,11 @@ def entrypoint(source: Path) -> Path:
                 break
     if not source.is_file() or source.suffix not in (".rt", ".rs"):
         raise ValueError(f"expected .rt, .rs or crate directory, got {source}")
-    if PROOF_DIRS.intersection(source.resolve().parts):
+    # A crate may itself be named proofs/specs. A conventional src/ tree
+    # starts its runtime source namespace; reject proof directories inside it.
+    parts = source.resolve().parts
+    runtime = max((i for i, part in enumerate(parts) if part == "src"), default=-1)
+    if PROOF_DIRS.intersection(parts[runtime + 1:]):
         raise ValueError("proof and spec directories cannot be compiled as runtime source")
     return source.resolve()
 
