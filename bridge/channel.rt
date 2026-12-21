@@ -1,0 +1,33 @@
+// A nonnegative state counts deliveries. A negative state requires one retry.
+pub fn initial(params: &[i64]) -> Vec<Vec<i64>> {
+    assert!(params.len() == 1 && params[0] > 0);
+    vec![vec![0]]
+}
+
+#[total]
+fn deliver(i: i64, n: i64) -> i64
+    requires { i < n }
+    ensures { result ≡ i + 1 }
+{
+    i + 1
+}
+
+pub fn next(s: &[i64], params: &[i64]) -> Vec<(&'static str, Vec<i64>)> {
+    let i = s[0];
+    let n = params[0];
+    if i < 0 {
+        vec![("retry", vec![-i - 1])]
+    } else if i < n {
+        vec![("loss", vec![-i - 1]), ("deliver", vec![deliver(i, n)])]
+    } else {
+        vec![]
+    }
+}
+
+pub fn labels(s: &[i64], params: &[i64]) -> Vec<&'static str> {
+    let mut result = Vec::new();
+    if s[0].abs() <= params[0] { result.push("safe"); }
+    if s[0] < 0 { result.push("backoff"); }
+    if s[0] == params[0] { result.push("done"); }
+    result
+}

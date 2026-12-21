@@ -1,0 +1,134 @@
+"""Explore interleavings of two atomic PC machines after type and borrow checking."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import tempfile
+
+from .atomic_ir import lower
+from .cli import main as compile_preview
+
+
+def explore(ir, *, names=None, modulus=4, limit=10000, source=None):
+    workers = ir["threads"]
+    names = list(names or [w["name"] for w in workers])
+    if (len(names) != len(workers) or len(set(names)) != len(names)
+            or not all(re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", n) for n in names)):
+        raise ValueError("give each worker a distinct identifier")
+    if not 2 <= modulus <= 2**32 or limit < 1:
+        raise ValueError("expected a modulus in 2..2^32 and positive state limit")
+    variables = list(ir["initial"])
+    graph = dict(initial=0, states=[], edges=[], threads=names, complete=True,
+                 source=source, bounds=dict(modulus=modulus, state_limit=limit),
+                 abstraction="AtomicU32 SeqCst. Values and additions modulo N. One shared operation per step.",
+                 propositions=[p+"_"+w for w in names for p in ("req", "grant", "done")],
+                 machines=ir)
+    states = []
+    ids = {}
+
+    def intern(shared, pcs, envs, last_success):
+        key = (tuple(shared[k] for k in variables), tuple(pcs),
+               tuple(tuple(sorted(env.items())) for env in envs), last_success)
+        if key in ids:
+            return ids[key]
+        if len(states) == limit:
+            graph.update(complete=False, reason="state limit")
+            return None
+        ids[key] = len(states)
+        states.append((shared, pcs, envs))
+        props = []
+        for i, (name, pc) in enumerate(zip(names, pcs)):
+            if pc == -1:
+                props.append("done_" + name)
+            elif workers[i]["code"][pc]["op"] == "cas":
+                props.append("req_" + name)
+            if i == last_success:
+                props.append("grant_" + name)
+        label = ", ".join(f"{k}={v}" for k,v in shared.items())
+        label += "".join(f" | {n}@{pc} {env}" for n, pc, env in zip(names, pcs, envs))
+        graph["states"].append(dict(label=label, props=props))
+        return ids[key]
+
+    intern({k:v % modulus for k,v in ir["initial"].items()},
+           [w["entry"] for w in workers], [{} for _ in names], None)
+    # Intern appends states to this breadth-first worklist.
+    for index, (shared, pcs, locals_) in enumerate(states):
+        for i, pc in enumerate(pcs):
+            if pc == -1:
+                continue
+            cmd = workers[i]["code"][pc]
+            op = cmd["op"]
+            var = cmd.get("var")
+            new, points, envs = shared.copy(), pcs.copy(), locals_.copy()
+            local = envs[i] = envs[i].copy()
+
+            def value(expr):
+                if isinstance(expr, int):
+                    return expr % modulus
+                if isinstance(expr, str):
+                    if expr not in local:
+                        raise ValueError(f"undefined local {expr} on line {cmd['line']}")
+                    return local[expr]
+                return sum(value(x) for x in expr["add"]) % modulus
+
+            success = None
+            if op == "cas":
+                ok = shared[var] == value(cmd["expected"])
+                if ok:
+                    new[var] = value(cmd["value"])
+                    success = i
+                points[i] = cmd["ok" if ok else "fail"]
+                action = "acquire" if ok else "retry"
+            else:
+                points[i] = cmd["next"]
+                action = op
+                if op == "load":
+                    local[cmd["dest"]] = shared[var]
+                elif op == "store":
+                    new[var] = value(cmd["value"])
+                elif op == "fetch_add":
+                    new[var] = (shared[var] + value(cmd["value"])) % modulus
+                elif op != "skip":
+                    raise ValueError(f"unsupported operation {op}")
+            dest = intern(new, points, envs, success)
+            if dest is None:
+                return graph
+            graph["edges"].append({"from": index, "to": dest, "thread": names[i],
+                                   "action": action + "_" + names[i], "line": cmd["line"]})
+    return graph
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("source", type=Path)
+    p.add_argument("-o", "--output", type=Path, required=True)
+    p.add_argument("--names", nargs=2)
+    p.add_argument("--modulus", type=int, default=4)
+    p.add_argument("--limit", type=int, default=10000)
+    a = p.parse_args(argv)
+    if a.source.suffix != ".rt" or a.source.resolve() == a.output.resolve():
+        p.error("supply a single .rt file and a separate JSON output")
+    try:
+        src = a.source.read_bytes()
+        with tempfile.TemporaryDirectory() as temp:
+            entry = Path(temp) / "input.rt"
+            entry.write_bytes(src)
+            rc = compile_preview(["build", str(entry), "--out-dir", str(Path(temp)/"out")])
+            if rc:
+                return rc
+        ir = lower(src.decode(), str(a.source))
+        g = explore(ir, names=a.names, modulus=a.modulus, limit=a.limit, source=str(a.source))
+        g["source_sha256"] = hashlib.sha256(src).hexdigest()
+        a.output.parent.mkdir(exist_ok=True, parents=True)
+        a.output.write_text(json.dumps(g, indent=2) + "\n")
+        print(f"{a.output}: {len(g['states'])} states, {len(g['edges'])} edges, complete={g['complete']}")
+        return 0 if g["complete"] else 2
+    except (ValueError, OSError) as err:
+        p.error(str(err))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

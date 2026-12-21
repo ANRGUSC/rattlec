@@ -1,0 +1,28 @@
+// Finite interference. Worker B updates V at most three times.
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+
+static V: AtomicU32 = AtomicU32::new(0);
+static DONE_A: AtomicU32 = AtomicU32::new(0);
+
+#[total]
+fn bump_once() {
+    loop {
+        let seen = V.load(Ordering::SeqCst);
+        if V.compare_exchange(seen, seen + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            DONE_A.store(1, Ordering::SeqCst);
+            return;
+        }
+    }
+}
+
+#[total]
+fn churn() {
+    for _ in 0..3 { V.fetch_add(1, Ordering::SeqCst); }
+}
+
+#[total]
+fn main() -> u8 {
+    thread::join(|| bump_once(), || churn());
+    0
+}

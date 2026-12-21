@@ -12,7 +12,8 @@ requires-python = ">=3.11"
 rattlec = "rattlec.cli:main"
 
 [tool.setuptools]
-packages = ["rattlec"]
+packages = ["rattlec", "bridge"]
 
 [tool.setuptools.package-data]
 rattlec = ["*.rs"]
+bridge = ["*.rt", "*.rs"]
