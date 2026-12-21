@@ -39,6 +39,14 @@ fn main() -> u8 {
         self.assertIn('fn __rattlec_main() -> u8', out)
         self.assertIn('ExitCode::from(__rattlec_main())', out)
 
+    def test_linux_path_only(self):
+        code = "use std::os::linux; use std::os::unix::fs::FileExt;"
+        self.assertTrue(needs_runtime(code))
+        for dialect in (True, False):
+            out = adapt(code, rust_dialect=dialect, include_runtime=False)
+            self.assertIn("use crate::__rattlec_linux::linux;", out)
+            self.assertIn("use std::os::unix::fs::FileExt;", out)
+
     def test_dialect_and_child(self):
         code = '''use std::sync::Mutex;
 use std::lang::rust::native::thread;
@@ -226,6 +234,55 @@ fn main() {
                 run = subprocess.run([binary], stdin=inp, stdout=out, stderr=subprocess.PIPE, timeout=10)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertEqual((directory / 'output').read_bytes(), b'abcdef')
+
+    def test_fallible_vector_and_string_growth(self):
+        result = self.compile("""
+use std::alloc::AllocError;
+fn grow() -> Result<Vec<u8>, AllocError> {
+    let mut v = vec![1u8];
+    v.try_extend_from_copies(&[2])?;
+    v.try_insert(2, 3).unwrap();
+    v.try_resize(4, 4)?;
+    let before = v.clone();
+    assert!(v.try_resize(usize::MAX, 0).is_err());
+    assert_eq!(v, before);
+    Ok(v)
+}
+fn main() {
+    assert_eq!(grow().unwrap(), [1, 2, 3, 4]);
+    let mut s = String::new();
+    s.try_push_str("ok").unwrap();
+    s.try_push('é').unwrap();
+    assert_eq!(s, "oké");
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_fold_hasher_word_and_byte_encoding(self):
+        result = self.compile("""
+use std::hash::{FoldHasher, Hasher};
+fn main() {
+    let mut h = FoldHasher::default();
+    let key = 0x1234_5678_9abc_def0u64;
+    h.write_u64(key);
+    let product = u128::from(key ^ 0x243f6a8885a308d3) *
+        u128::from(0x9e3779b97f4a7c15u64 ^ 16);
+    assert_eq!(h.finish(), (product as u64) ^ ((product >> 64) as u64));
+    let mut a = FoldHasher::default();
+    let mut b = FoldHasher::default();
+    a.write_u16(0x4321);
+    b.write(&[0x21, 0x43]);
+    assert_eq!(a.finish(), b.finish());
+    let mut c = FoldHasher::default();
+    let mut d = FoldHasher::default();
+    c.write_u128(u128::from(key));
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&key.to_le_bytes());
+    d.write(&bytes);
+    assert_eq!(c.finish(), d.finish());
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_threads_and_exit(self):
         result = self.compile('''

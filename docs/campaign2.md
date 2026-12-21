@@ -25,3 +25,9 @@ combined branch. Do not declare success from a compilation-only screen.
 The target concerns this particular corpus, not a percentage of the language
 specification or proof soundness. Nondeterministic programs and environment-sensitive
 differences need separate evidence rather than changes to the denominator.
+
+The Linux descriptor and socket adapters are an experimental x86-64 Linux
+subset, available only when the caller explicitly enables trusted unsafe code.
+They validate slice lengths and return host errno values. They do not enforce
+Rattle's I/O log or descriptor ownership specifications. Unsupported operations
+are not simulated. Raw descriptors can have normal process side effects.

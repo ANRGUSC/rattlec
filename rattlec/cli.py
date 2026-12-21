@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from .dialect import experimental_features, needs_older_patterns, preferred_edition, reborrow_local_pins, rewrite_patterns
+from .dialect import brace_macro_const_args, experimental_features, needs_older_patterns, preferred_edition, reborrow_local_pins, rewrite_patterns
 from .lower import lower
 from .proof import Unavailable, build_unproved, run_proof
 
@@ -82,7 +82,7 @@ def preview(a, rest, report):
     crate = lower(a.source, **options)
     units = {rel: rewrite_patterns(text) for rel, text in crate.units.items()}
     if a.compatibility:
-        units = {rel: reborrow_local_pins(text) for rel, text in units.items()}
+        units = {rel: brace_macro_const_args(reborrow_local_pins(text)) for rel, text in units.items()}
     edition = a.edition or preferred_edition(units)
     features = experimental_features(units) if a.compatibility else []
     report.update(edition=edition, experimental_features=features,

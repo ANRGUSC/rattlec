@@ -79,6 +79,10 @@ class Frontend:
             if name in ("total", "partial", "never_panics", "unconfined") and not rest:
                 self.record(i, name, raw)
                 self.replace(i, end)
+            elif name == "keyed_by" and rest[:1] == ["("] and rest[-1:] == [")"]:
+                self.record(i, name, raw, "proof-only",
+                            reason="Rust uses its ordinary coherent trait implementation for the key")
+                self.replace(i, end)
             elif name in ("derive", "derive_where") and rest[:1] == ["("] and rest[-1:] == [")"]:
                 # Only rewrite plain derive lists, never qualified user paths.
                 entries = rest[1:-1]

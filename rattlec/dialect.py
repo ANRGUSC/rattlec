@@ -163,3 +163,38 @@ def reborrow_local_pins(source):
     for start, end, replacement in sorted(set(edits), reverse=True):
         source = source[:start] + replacement + source[end:]
     return source
+
+
+def brace_macro_const_args(source):
+    """Rust needs braces around an opaque expr fragment used as a const argument.
+    Handle the unambiguous single generic argument Type<$expr> in a transcriber
+    of a macro_rules rule whose matcher declares $expr:expr.
+    """
+    tokens = tokenize(source)
+    words = [t.text for t in tokens]
+    pairs = matching(tokens)
+    edits = []
+    for i in range(len(words)-3):
+        if words[i:i+2] != ["macro_rules", "!"] or words[i+3] not in ("{", "(", "["):
+            continue
+        j, end = i+4, pairs[i+3]
+        while j < end:
+            if words[j] not in ("{", "(", "["):
+                break
+            last = pairs[j]
+            if last+3 >= end or words[last+1:last+3] != ["=", ">"] or words[last+3] not in ("{", "(", "["):
+                break
+            exprs = {words[k+1] for k in range(j+1, last-3)
+                     if words[k] == "$" and words[k+2:k+4] == [":", "expr"]}
+            template_end = pairs[last+3]
+            for k in range(last+6, template_end-1):
+                if (words[k-1:k+1] == ["<", "$"] and words[k+1] in exprs
+                        and words[k+2:k+3] == [">"] and tokens[k-2].kind == "ident"):
+                    edits.append((tokens[k].start, tokens[k+1].end,
+                                  "{ " + source[tokens[k].start:tokens[k+1].end] + " }"))
+            j = template_end+1
+            if j < end and words[j] == ";":
+                j += 1
+    for start, end, replacement in sorted(set(edits), reverse=True):
+        source = source[:start] + replacement + source[end:]
+    return source
