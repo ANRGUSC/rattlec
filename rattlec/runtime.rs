@@ -62,6 +62,37 @@ pub mod __rattlec_std {
             JoinHandle(builder(bytes).spawn(f).expect("spawn failed"))
         }
 
+        // Rust's scope adds a lifetime for the scope itself. Leave both lifetimes
+        // inferred in Rattle closures. Host auto-join keeps dropped handles safe.
+        pub struct Scope<'scope, 'env: 'scope>(&'scope ::std::thread::Scope<'scope, 'env>);
+        pub struct ScopedJoinHandle<'scope, T>(::std::thread::ScopedJoinHandle<'scope, T>);
+
+        pub fn scope<'env, F, T>(work: F) -> T
+        where F: for<'scope> FnOnce(&Scope<'scope, 'env>) -> T {
+            ::std::thread::scope(|s| work(&Scope(s)))
+        }
+
+        impl<'scope, 'env> Scope<'scope, 'env> {
+            pub fn spawn<F, T>(&self, work: F) -> ScopedJoinHandle<'scope, T>
+            where F: FnOnce() -> T + Send + 'scope, T: Send + 'scope {
+                self.spawn_with_stack(0, work)
+            }
+
+            pub fn spawn_with_stack<F, T>(&self, bytes: usize, work: F) -> ScopedJoinHandle<'scope, T>
+            where F: FnOnce() -> T + Send + 'scope, T: Send + 'scope {
+                ScopedJoinHandle(builder(bytes).spawn_scoped(self.0, work).expect("spawn failed"))
+            }
+        }
+
+        impl<T> ScopedJoinHandle<'_, T> {
+            pub fn join(self) -> T { self.0.join().expect("child panicked") }
+            pub fn is_finished(&self) -> bool { self.0.is_finished() }
+        }
+
+        pub fn spawn_endless<F: FnOnce() + Send + 'static>(f: F) {
+            spawn_detached(f);
+        }
+
         pub fn spawn_detached<F: FnOnce() + Send + 'static>(f: F) {
             drop(spawn(f));
         }
@@ -94,7 +125,7 @@ pub mod __rattlec_std {
 
         impl<T, L> Mutex<T, L> {
             pub fn lock(&self) -> MutexGuard<'_, T> {
-                MutexGuard(self.0.lock().expect("poisoned mutex"))
+                MutexGuard(self.0.lock().expect("poisoned mutex"), &self.0)
             }
             pub fn into_inner(self) -> T { self.0.into_inner().expect("poisoned mutex") }
         }
@@ -107,7 +138,61 @@ pub mod __rattlec_std {
             fn from(value: T) -> Self { Self::new(value) }
         }
 
-        pub struct MutexGuard<'a, T>(::std::sync::MutexGuard<'a, T>);
+        pub struct MutexGuard<'a, T>(::std::sync::MutexGuard<'a, T>, &'a ::std::sync::Mutex<T>);
+
+        // Use one wait set for wait() and listen(). A listener takes a generation
+        // snapshot before unlocking the user's mutex. Checking it and sleeping
+        // under the same private lock prevents lost notifications.
+        #[derive(Debug, Default)]
+        pub struct Condvar {
+            notices: ::std::sync::Mutex<u32>,
+            changed: ::std::sync::Condvar,
+        }
+
+        pub struct Listener<'a> { owner: &'a Condvar, seen: u32 }
+
+        impl Condvar {
+            pub const fn new() -> Self {
+                Self { notices: ::std::sync::Mutex::new(0), changed: ::std::sync::Condvar::new() }
+            }
+
+            pub fn listen(&self) -> Listener<'_> {
+                Listener { owner: self, seen: *self.notices.lock().unwrap() }
+            }
+
+            pub fn wait<'a, T>(&self, guard: MutexGuard<'a, T>) -> MutexGuard<'a, T> {
+                let pending = self.listen();
+                let mutex = guard.1;
+                guard.unlock();
+                pending.wait();
+                MutexGuard(mutex.lock().expect("poisoned mutex"), mutex)
+            }
+
+            pub fn wait_while<'a, T, F: FnMut(&mut T) -> bool>(
+                &self, mut guard: MutexGuard<'a, T>, mut condition: F,
+            ) -> MutexGuard<'a, T> {
+                while condition(&mut *guard) { guard = self.wait(guard); }
+                guard
+            }
+
+            fn notify(&self, all: bool) {
+                let mut n = self.notices.lock().unwrap();
+                *n = n.wrapping_add(1);
+                if all { self.changed.notify_all(); } else { self.changed.notify_one(); }
+            }
+
+            pub fn notify_one(&self) { self.notify(false); }
+            pub fn notify_all(&self) { self.notify(true); }
+        }
+
+        impl Listener<'_> {
+            pub fn wait(self) {
+                let current = self.owner.notices.lock().unwrap();
+                if *current == self.seen {
+                    drop(self.owner.changed.wait(current).unwrap());
+                }
+            }
+        }
 
         impl<T> MutexGuard<'_, T> {
             pub fn unlock(self) { drop(self); }
