@@ -157,7 +157,7 @@ def _plan(root, compiler, src, crate, name, unproved, temp, upstream_target):
            f'rattle_binary(name = "{name}", root = {json.dumps(entry)}, '
            'deps = ["@rattle//library/std"], proved = True)\n')
     cmd = [str(Path(bazel).absolute()), "--ignore_all_rc_files", "build",
-           "--define=checked=off", "--disk_cache=" + str(temp.parent / ".disk-cache"),
+           "--define=checked=off",
            f"//{temp.name}:{name}"]
     return cmd, temp.parent, temp.parent / "bazel-bin" / temp.name / name
 
