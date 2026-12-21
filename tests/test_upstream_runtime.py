@@ -35,6 +35,7 @@ class UpstreamRuntimeTests(unittest.TestCase):
 
     def test_pinned_native_apis(self):
         for name, code in [
+            ('linear.rt', 0), ('emptied.rt', 7), ('ls.rt', 1),
             ('earliest.rs', 0), ('exit_status.rt', 3), ('listed.rt', 42),
             ('listening.rt', 7), ('readers.rt', 7),
         ]:
@@ -62,3 +63,15 @@ class UpstreamRuntimeTests(unittest.TestCase):
             (90, b'', b'', [], {'MODE': 'Zebra'}),
             (255, b'', b'', [], {'MODE': b'\xff'}),
         ])
+
+    def test_destroy_empty_guard(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'nonempty.rt'
+            src.write_text('fn main() { let v = vec![1u8]; v.destroy_empty(); }')
+            result = subprocess.run(
+                [sys.executable, '-m', 'rattlec', 'run', str(src),
+                 '--out-dir', str(Path(d) / 'build')],
+                cwd=ROOT, text=True, capture_output=True, timeout=90,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('destroy_empty requires an empty collection', result.stderr)

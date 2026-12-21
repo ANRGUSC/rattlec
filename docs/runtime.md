@@ -35,6 +35,10 @@ subset. A successful preview makes no scheduling, fairness, or termination claim
   thread adapters. The preview relies on the host's ordinary trait laws.
   Custom loose equivalence, collection conversions and proof of ordering
   laws are outside the adapter. The `Unconditional` marker is proof-only.
+- Plain Rattle file-level imports provide `abort`, Unix `OsStr` byte
+  access and `destroy_empty` for vectors, lists, deques, hash maps and
+  ordered maps. The preview traps on a nonempty collection. This checks
+  the operation's precondition without enforcing linear ownership.
 - Plain Rattle `ExitCode` has `to_u8()` and `Termination::report` for codes,
   unit and results. The host termination trait passes that byte to Linux.
 - The host streams support `io::read`, `write`, vectored reads and writes,

@@ -16,7 +16,7 @@ def _runtime() -> str:
 
 def needs_runtime(source: str) -> bool:
     """Conservative, cheap crate-wide test. Accepts original or erased text."""
-    if "Drop" in source:
+    if any(name in source for name in ("Drop", "abort", "destroy_empty", "as_bytes")):
         return True
     if "std" not in source and "core" not in source:
         return False
@@ -82,6 +82,10 @@ def adapt(source: str, is_root: bool = True, *, rust_dialect: bool = False,
             chunks.extend((source[cursor:start], "crate::__rattlec_std"))
             cursor = t.end
     chunks.extend((source[cursor:], trailer))
+    # Glob imports let an explicit declaration or import shadow prelude names.
+    # Append after the user's items so inner docs and attributes stay first.
+    if not rust_dialect and {"abort", "destroy_empty", "as_bytes"}.intersection(words):
+        chunks.append("\n#[allow(unused_imports)] use crate::__rattlec_std::preview_prelude::*;\n")
     if is_root and include_runtime:
         chunks.extend(("\n", _runtime()))
     return "".join(chunks)

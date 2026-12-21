@@ -14,3 +14,6 @@ Unmodified files from [Anthropic Rattle](https://github.com/anthropics/rattle/tr
 - `buffer_lists.rt` from `tests/buffer_lists/src/main.rt`
 - `echo.rt` from `tests/programs/inputs/echo/src/main.rt`
 - `variable.rt` from `tests/programs/inputs/variable/src/main.rt`
+- `linear.rt` from `tests/language/patterns/linear_alternatives/src/main.rt`
+- `emptied.rt` from `tests/programs/linear/emptied/src/main.rt`
+- `ls.rt` from `library/std/tests/system/ls/src/main.rt`

@@ -17,6 +17,33 @@ pub mod __rattlec_std {
         }
     }
 
+    pub mod preview_prelude {
+        pub use ::std::process::abort;
+        #[cfg(unix)]
+        pub use ::std::os::unix::ffi::OsStrExt;
+        use ::std::collections::{BTreeMap, HashMap, LinkedList, VecDeque};
+
+        // Upstream's linear containers may be consumed without dropping
+        // elements exactly when empty. Check the precondition before drop.
+        pub trait DestroyEmpty: Sized {
+            fn destroy_empty(self);
+        }
+        macro_rules! empty_impl {
+            ($name:ident < $($param:ident),+ >) => {
+                impl<$($param),+> DestroyEmpty for $name<$($param),+> {
+                    fn destroy_empty(self) {
+                        assert!(self.is_empty(), "rattlec: destroy_empty requires an empty collection");
+                    }
+                }
+            };
+        }
+        empty_impl!(Vec<T>);
+        empty_impl!(LinkedList<T>);
+        empty_impl!(VecDeque<T>);
+        empty_impl!(BTreeMap<K, V>);
+        empty_impl!(HashMap<K, V, S>);
+    }
+
     pub mod marker {
         pub use ::std::marker::*;
 
