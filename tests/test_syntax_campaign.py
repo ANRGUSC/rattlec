@@ -141,6 +141,27 @@ fn head<T: DerefSlice<Elem = u8>>(x: &T) -> u8 { x[0] }"""
         self.assertEqual(len(notes), 2)
 
     @unittest.skipUnless(shutil.which("rustc"), "native Rust compiler required")
+    def test_nested_checked_casts_preserve_inner_failure(self):
+        source = """fn main() -> u8 {
+            let vals = [7u32, 300];
+            let first = vals[0u16 as usize] as u8;
+            assert_eq!(first, 7);
+            let _ = vals[1] as u8 as u32;
+            0
+        }"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / "x.rt"
+            path.write_text(source)
+            rust = root / "main.rs"
+            rust.write_text(lower(path).units[Path("main.rs")])
+            exe = root / "program"
+            subprocess.run(["rustc", "--edition=2021", str(rust), "-o", str(exe)], check=True)
+            result = subprocess.run([str(exe)], capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"cast to u8 failed", result.stderr)
+
+    @unittest.skipUnless(shutil.which("rustc"), "native Rust compiler required")
     def test_native_level_and_assembly_reference_body(self):
         source = """asm fn same<level l>(x: u8) -> u8
 where l >= 1, logic l
