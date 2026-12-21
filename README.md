@@ -1,3 +1,92 @@
 # rattlec
 
-Fast native previews for Rattle with runtime contract checks and a parallel official proof build.
+A development compiler for a subset of [Rattle](https://github.com/anthropics/rattle).
+Build a native preview, catch a bad precondition at the call, and run the
+official proof build on the original crate in parallel. **Only the official
+executable can carry a Rattle verdict.** This project is independent of Anthropic.
+
+## First run
+
+Use x86-64 Linux, Python 3.11+, a linker and stable Rust. From a checkout, no
+Python dependencies or Rattle bootstrap are needed for the preview.
+
+```sh
+python3 -m rattlec run examples/threads.rt
+# locked=100 atomic=100 combined=200
+python3 -m rattlec build examples/increment.rt --mir -o target/increment
+target/increment
+python3 -m rattlec run examples/bad_contract.rt   # intentional precondition trap
+python3 -m rattlec check examples/borrow_error.rt # intentional overlapping loans
+```
+
+Install with `python3 -m pip install .` in a virtual environment to use
+`rattlec` anywhere. Use trusted source only. The binaries have normal host privileges.
+
+| Command | Result |
+| --- | --- |
+| `rattlec emit FILE` | Generated Rust and JSON notes. No Rust checks yet. |
+| `rattlec check FILE` | Type, ownership and borrow checks as a library. An entry point is optional. |
+| `rattlec build FILE -o PATH` | Native executable. Add `--mir` for rustc textual MIR or `--release` to optimize while preserving guards. |
+| `rattlec run FILE -- ARGS` | Run the preview as soon as it links. A byte returned by main is the process exit status. |
+| `rattlec test FILE` | Compile and execute a Rust test harness, including erased Rattle test bodies. |
+| `rattlec prove FILE` | Request only the official proof build. |
+| `rattlec run FILE --prove` | Start both builds, run the preview without waiting for proof, then wait for the proof verdict. |
+
+Use a .rt or .rs file, or a directory with a main or lib under src/.
+Override `target/rattlec/<stem>/` with `--out-dir`. Use distinct directories
+for concurrent invocations. Check the latest `preview.json` for status, input
+hashes, generated source and line-numbered obligations before consuming output.
+A failed rebuild can leave a previous binary on disk. A build rejection exits
+1, a missing preview tool exits 2, and a requested proof failure or missing
+proof tool exits 3. Program exit codes can overlap these numbers.
+
+## What the two paths check
+
+Rattle's own [unproved build](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-without-proofs)
+skips proofs. It is an important baseline. The preview adds executable guards
+and independent Rust diagnostics. There is no general speedup or safety theorem.
+
+The frontend tokenizes Rattle and opaque AnTT blocks, records annotations,
+erases ghost material, and rewrites the supported standard-library calls.
+Rust then parses and lowers the remaining program to HIR and MIR, checks moves,
+loans and lifetimes, and generates machine code through LLVM. The default is
+Rust's standard borrow checker. For experimental Polonius, install nightly via
+`rustup toolchain install nightly --profile minimal` and pass `--polonius`.
+The compiler uses rustc's MIR and backend instead of maintaining a second
+general-purpose MIR implementation.
+
+- The preview never traverses proofs, lemmas or specs. It checks supported
+  `requires` on entry and `ensures` on normal return, including early returns.
+  The fragment covers scalar comparisons, bounded arithmetic, logic, lengths,
+  selected tuple fields and pre-state snapshots. A failure aborts a normal build.
+- Overflow, division, shifts and indexing retain Rust's checks. Recognized
+  primitive integer casts in plain Rattle use checked conversions. Some complex
+  operands need parentheses or a local binding. The Rust dialect keeps Rust casts.
+- Untranslated clauses get a proof-only diagnostic. `--strict` rejects these.
+  Annotations such as `#[total]` are metadata. They establish no termination
+  claim. Unsafe source is rejected unless `--allow-unsafe` explicitly permits
+  it, with no checks of pointer provenance or user-written unsafe implementations.
+- This is a subset. Rattle linearity, pinning, custom layouts, lock levels,
+  ghost invariants, all macro expansions and general AnTT are outside the
+  guarantee. Plain floating-point syntax is restricted. Rust's type checker
+  can reject Rattle programs and accept programs rejected by Rattle. Use the
+  [runtime guide](docs/runtime.md) for threading and standard library differences.
+
+## Reproduce the evidence
+
+```sh
+python3 -m unittest discover -v
+python3 fixtures/compatibility.py -o target/compatibility.json
+python3 -m tools.differential --fast-only --suites S1 S2 S3 S4 S5 S6
+python3 -m tools.compare --preview-only
+```
+
+The [corpus](docs/corpus.md) separates Rust-dialect examples, Rattle contracts,
+negative inputs and 1,600 bounded comparisons across 100 embedded functions.
+The [differential harness](docs/differential.md) separates smoke tests from
+live comparisons. See [proof setup](docs/proof.md) for the pinned compiler,
+then run `python3 -m tools.compare` for the same-source comparison.
+[The oracle workflow](.github/workflows/oracle.yml) uses a pinned community
+bootstrap of upstream, checks its digest, and builds library interfaces from
+the pinned checkout. Both build paths use the same source revision. Review
+the trust assumptions before relying on any result.

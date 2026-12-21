@@ -107,7 +107,8 @@ def preview(a, rest, report):
     if a.cmd == "check":
         flags += ["--crate-type=lib"]
     binary = (getattr(a, "output", None) or out / ("tests" if a.cmd == "test" else "preview")).resolve()
-    if str(binary) in crate.hashes or binary == entry:
+    if str(binary) in crate.hashes or binary.is_relative_to(src) or binary in {
+            out / "preview.json", out / "preview.mir"}:
         raise ValueError("refusing to overwrite source")
     if a.mir:
         report["mir"] = str(out / "preview.mir")
@@ -156,6 +157,10 @@ def main(argv=None):
     name = a.source.resolve().stem or "preview"
     a.out_dir = (a.out_dir or Path("target/rattlec") / name).resolve()
     proof_dir = (a.proof_dir or a.out_dir / "proof").resolve()
+    if getattr(a, "output", None) and a.output.resolve().is_relative_to(proof_dir):
+        p.error("preview output must be outside the proof directory")
+    if a.out_dir.is_relative_to(proof_dir) or proof_dir.is_relative_to(a.out_dir / "src"):
+        p.error("use separate directories for preview and proof outputs")
     report = {"mode": "preview", "verified": False, "status": "running"}
     rc = 0
     try:
@@ -187,8 +192,9 @@ def main(argv=None):
                 if result["status"] != "proved":
                     return 3
                 inputs = report.get("inputs", {})
-                if inputs and (result.get("source_sha256") != inputs[report["entry"]] or any(
-                        hashlib.sha256(Path(f).read_bytes()).hexdigest() != h for f,h in inputs.items())):
+                if any(result.get("source_hashes", {}).get(f) != h or
+                       hashlib.sha256(Path(f).read_bytes()).hexdigest() != h
+                       for f, h in inputs.items()):
                     log("source changed during build. Discard the combined result and rebuild")
                     return 3
         return rc
