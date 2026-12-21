@@ -182,10 +182,10 @@ class Parser:
                 self.expect("u32")
             self.expect("=")
             if name == "_":
-                return self.atomic({"fetch_add", "store"})
+                return self.atomic({"fetch_add", "store", "swap"})
             if name in self.locals or name in self.constants or name in self.initial:
                 self.error(f"shadowed binding {name!r}", line)
-            action = self.atomic({"load"})
+            action = self.atomic({"load", "swap", "fetch_add"})
             self.locals.add(name)
             return dict(action, dest=name)
         if self.peek() in self.functions and self.peek() != "main":
@@ -193,7 +193,7 @@ class Parser:
             self.expect("(", ")")
             return dict(op="call", name=name, line=line)
         if self.peek() in self.initial:
-            return self.atomic({"store", "fetch_add"})
+            return self.atomic({"store", "fetch_add", "swap"})
         if self.pos < len(self.tokens) and self.tokens[self.pos].kind == "number":
             self.integer()
             if self.peek() != "}":

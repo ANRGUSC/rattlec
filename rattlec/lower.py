@@ -42,6 +42,33 @@ def entrypoint(source: Path) -> Path:
     return source.resolve()
 
 
+def _prefix_start(tokens, start):
+    """Keep prefix operators inside a cast and lower-precedence infix operators outside."""
+    while start and tokens[start - 1].text in ("-", "*", "&", "!"):
+        op = tokens[start - 1].text
+        before = tokens[start - 2] if start >= 2 else None
+        if before and (before.kind in ("number", "literal") or
+                       before.text in (")", "]") or
+                       before.kind == "ident" and before.text not in
+                       ("if", "else", "return", "break", "match", "while", "in", "yield")):
+            if op == "!":
+                # A macro invocation needs its entire token tree, including the path.
+                raise ValueError("parenthesize the macro before a checked cast")
+            return start
+        if op == "&":
+            if before and before.text == "&" and before.end == tokens[start - 1].start:
+                lhs = tokens[start - 3] if start >= 3 else None
+                if lhs and (lhs.text in (")", "]") or lhs.kind in ("number", "literal")
+                            or lhs.kind == "ident" and lhs.text not in
+                            ("return", "break", "if", "while", "match", "in")):
+                    return start
+            raise ValueError("parenthesize the reference before a checked cast")
+        if before and before.text in ("}", "?", ">"):
+            raise ValueError("parenthesize the operand before the checked cast")
+        start -= 1
+    return start
+
+
 def _operand(tokens, pairs, i):
     """Start of a postfix expression before 'as'. Parenthesize complex operands."""
     j = i - 1
@@ -58,14 +85,12 @@ def _operand(tokens, pairs, i):
                 continue
         elif tokens[j].kind not in ("ident", "number", "literal"):
             raise ValueError("parenthesize the operand before the checked cast")
-        if j >= 2 and tokens[j-1].text == ".":
+        if j >= 2 and tokens[j-1].text == "." and tokens[j-2].text != ".":
             j -= 2
         elif j >= 3 and tokens[j-1].text == tokens[j-2].text == ":":
             j -= 3
         else:
-            if j and tokens[j-1].text in ("-", "*", "&", "!"):
-                raise ValueError("parenthesize unary operands before a checked cast")
-            return j
+            return _prefix_start(tokens, j)
     raise ValueError("missing operand before checked cast")
 
 
@@ -98,7 +123,7 @@ def _prepare(src, filename, allowed, notes):
         if rust:
             continue
         if w in ("f32", "f64") or (token.kind == "number" and not w.startswith("0x") and
-                (re.search(r"f(?:32|64)$|[eE]", w) or
+                (re.search(r"f(?:32|64)$|^[0-9_]+[eE]", w) or
                  nxt == "." and i+2 < len(tokens) and tokens[i+2].kind == "number"
                  and not (i and words[i-1] == "."))):
             raise ValueError(f"{loc}: floating point requires a non-NaN proof or Rust dialect")

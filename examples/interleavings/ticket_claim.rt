@@ -1,0 +1,26 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+
+static X: AtomicU32 = AtomicU32::new(0);
+static Y: AtomicU32 = AtomicU32::new(0);
+
+#[total]
+fn ticket() {
+    let old = X.fetch_add(1, Ordering::SeqCst);
+    Y.store(old, Ordering::SeqCst);
+}
+
+#[total]
+fn claim() {
+    if X.compare_exchange(1, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+        Y.store(3, Ordering::SeqCst);
+    } else {
+        Y.store(1, Ordering::SeqCst);
+    }
+}
+
+#[total]
+fn main() -> u8 {
+    thread::join(|| ticket(), || claim());
+    0
+}

@@ -7,6 +7,28 @@ Build a native preview, catch a bad precondition at the call, and run the
 official proof build on the original crate in parallel. **Only the official
 executable can carry a Rattle verdict.** This project is independent of Anthropic.
 
+## Can three increments leave the counter at one?
+
+Yes. In [this Rattle program](examples/interleavings/split_pair.rt), one worker
+loads zero. A second worker increments the counter twice. The first worker
+then writes its stale result, one. Running the program once could easily miss
+this schedule.
+
+The [regression](tests/test_graph_matrix.py) extracts a bounded graph directly
+from the two worker routines. It finds final counts of 1, 2 and 3. Change
+the first worker to [an atomic increment](examples/interleavings/ticket_pair.rt)
+and only 3 remains. Run the comparison from the repository root with Python 3.11+.
+
+```sh
+python3 -m unittest tests.test_graph_matrix.GraphMatrix.test_split_increment_can_lose_both_concurrent_updates -v
+```
+
+This test uses the built-in graph explorer with sequentially consistent atomics
+and arithmetic modulo four. For temporal properties and replay, try the
+[Stateright examples](docs/stateright.md). For explicit models you can also
+use the [Rattle frontend branch](https://github.com/ANRGUSC/stateright-frontends/tree/frontend/rattle/rattle)
+with the official unproved compiler alone.
+
 ## When should a team enable checks?
 
 Use upstream `--unproved` for quick iteration. Enable the guarded preview in
@@ -29,6 +51,26 @@ percentage has been established.
 Original rattlec code is [BSD-3-Clause](LICENSE). The bundled
 [upstream](fixtures/upstream/) and [embedded](fixtures/diverse/) samples
 retain their own licenses and notices. See [provenance](docs/corpus.md).
+
+## Compatibility and model checking
+
+The [upstream inventory](docs/inventory.md) found 620 entry points. The official
+compiler produced clean standalone runs for 463. With matching crate names,
+[268 of those 463 matched](https://github.com/ANRGUSC/rattlec/actions/runs/50843362011)
+(57.88%). The preview rejected 190, differed on three, timed out compiling one
+and produced a signal or stderr on one. The 157 other candidates lack a clean
+reference run. These figures describe a pinned corpus and toolchain.
+
+| Experiment | Result on the individual campaign branches |
+| --- | --- |
+| [Contract mutations](docs/guard-benchmark.md) | 200 faults caught and 200 clean controls across ten synthetic families |
+| [Differential testing](docs/batched.md) | 10,000 byte expressions agreed with upstream unproved execution and a Python reference |
+| [Worker interleavings](docs/stateright.md) | 25 two-worker programs at three bounds matched independent transition tables |
+| [Bounded queue](examples/bounded_queue.rt) | Four producers and three consumers delivered 256 distinct messages exactly once in native testing |
+
+These experiments have different denominators. The queue test samples real
+schedules. The graph checks exhaust bounded models of sequentially consistent
+atomics. Neither demonstrates general extraction of threaded Rattle programs.
 
 ## First run
 

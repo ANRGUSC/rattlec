@@ -133,3 +133,88 @@ fn main() {
                 if result:
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout, 'locked=100 atomic=100 combined=200\n')
+
+    def test_scoped_bounded_queue(self):
+        from rattlec.frontend import erase
+        code, _ = erase((ROOT / 'examples/bounded_queue.rt').read_text())
+        result = self.compile(code)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, 'delivered=256\n')
+
+    def test_notify_before_wait_and_scope_drop(self):
+        result = self.compile('''
+use std::sync::{Condvar, Mutex};
+use std::thread;
+fn main() {
+    let event = Condvar::new();
+    let counter = Mutex::with_level(0u32);
+    let guard = counter.lock();
+    let pending = event.listen();
+    guard.unlock();
+    event.notify_one();
+    pending.wait();
+    thread::scope(|s| {
+        for _ in 0..8 {
+            drop(s.spawn(|| { *counter.lock() += 1; }));
+        }
+        let child = s.spawn_with_stack(1024 * 1024, || 42);
+        let _ = child.is_finished();
+        assert_eq!(child.join(), 42);
+    });
+    assert_eq!(counter.into_inner(), 8);
+}
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_host_rendezvous_and_disconnect(self):
+        # The pinned plain Rattle std has no mpsc module. This is Rust interop.
+        result = self.compile('''
+use std::sync::mpsc::{sync_channel, TrySendError};
+use std::thread;
+fn main() {
+    let (tx, rx) = sync_channel(0);
+    assert_eq!(tx.try_send(0), Err(TrySendError::Full(0)));
+    let producer = thread::spawn(move || tx.send(23));
+    assert_eq!(rx.recv().unwrap(), 23);
+    producer.join().unwrap();
+    assert!(rx.recv().is_err());
+}
+''', rust_dialect=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_concurrent_readers_block_writer_and_reuse_barrier(self):
+        result = self.compile('''
+use std::sync::{Barrier, RwLock, TryLockError};
+use std::thread;
+fn main() {
+    let mut data = RwLock::new(7);
+    *data.get_mut() += 1;
+    let gate = Barrier::new(5);
+    thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                let read = data.read();
+                gate.wait();
+                assert_eq!(*read, 8);
+                gate.wait();
+                drop(read);
+            });
+        }
+        gate.wait();
+        assert_eq!(*data.try_read().unwrap(), 8);
+        assert!(matches!(data.try_write(), Err(TryLockError::WouldBlock)));
+        gate.wait();
+    });
+    *data.try_write().unwrap() += 1;
+    let writer = data.write();
+    thread::join(|| {
+        assert!(matches!(data.try_read(), Err(TryLockError::WouldBlock)));
+    }, || {});
+    drop(writer);
+    assert_eq!(data.into_inner(), 9);
+    let leveled = RwLock::with_level(12);
+    *leveled.write() += 3;
+    assert_eq!(*leveled.read(), 15);
+}
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)

@@ -87,12 +87,16 @@ def explore(ir, *, names=None, modulus=4, limit=10000, source=None):
                 action = op
                 if op == "load":
                     local[cmd["dest"]] = shared[var]
-                elif op == "store":
+                elif op in ("store", "swap"):
                     new[var] = value(cmd["value"])
                 elif op == "fetch_add":
                     new[var] = (shared[var] + value(cmd["value"])) % modulus
                 elif op != "skip":
                     raise ValueError(f"unsupported operation {op}")
+                # A read-modify-write returns the pre-step value even when
+                # another worker could run between this step and its next.
+                if op in ("swap", "fetch_add") and "dest" in cmd:
+                    local[cmd["dest"]] = shared[var]
             dest = intern(new, points, envs, success)
             if dest is None:
                 return graph
