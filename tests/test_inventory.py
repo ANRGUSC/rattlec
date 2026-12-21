@@ -82,3 +82,14 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(compare_frozen(rows, baseline),
                              dict(eligible=2, matching=1, match_pct=50, lost=["a"],
                                   gained=["b"], missing=["a"], added=["d"]))
+
+    def test_rejection_triage_keeps_observation(self):
+        body = ("import sys; print('rattlec: proof-only notes' * 120, file=sys.stderr); "
+                "print('error[E0425]: unresolved symbol', file=sys.stderr); sys.exit(1)")
+        cmd = [sys.executable, "-c", body]
+        plain = invoke(cmd, Path.cwd(), 5)
+        with_diagnostic = invoke(cmd, Path.cwd(), 5, compile_step=True)
+        self.assertEqual(with_diagnostic.pop("category"), "E0425")
+        self.assertEqual(with_diagnostic.pop("diagnostic"), "error[E0425]: unresolved symbol")
+        self.assertEqual(plain, with_diagnostic)
+        self.assertNotIn("E0425", plain["stderr"])

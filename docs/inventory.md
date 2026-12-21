@@ -98,3 +98,9 @@ The original scan used `sample` upstream, a potential confound for the
 original 463 eligible paths, keeping missing paths in the denominator
 and identifying any gained or lost matches. Live percentages remain
 available separately under `summary`.
+
+The `rejections` field groups preview rejections by first Rust diagnostic
+code or frontend reason. Each failed compiler invocation carries a short
+`diagnostic` extracted independently of the original 400-byte stderr prefix,
+so long proof-only warnings cannot hide the first Rust error. These extra
+fields affect neither the execution comparison nor eligibility.

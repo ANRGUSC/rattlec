@@ -5,7 +5,15 @@ pub mod __rattlec_std {
 
     pub mod lang {
         pub mod rust {
-            pub use crate::__rattlec_std as native;
+            pub mod native {
+                pub use crate::__rattlec_std::{sync, thread};
+                pub use ::std::borrow::Borrow;
+                pub use ::std::cmp::{Eq, Ord, PartialEq, PartialOrd};
+                pub use ::std::hash::Hash;
+                pub use ::std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, btree_map};
+                pub use ::std::collections::binary_heap::PeekMut;
+                pub use ::std::collections::hash_map::{Entry, ExtractIf, OccupiedEntry, VacantEntry};
+            }
         }
     }
 
@@ -14,12 +22,54 @@ pub mod __rattlec_std {
 
         // Proof-only markers. No unsafe operation relies on these implementations.
         pub trait Model {}
+        // Call restrictions are checked only by the upstream proof compiler.
+        pub trait Unconditional {}
+        impl<T: ?Sized> Unconditional for T {}
         #[cfg(not(rattlec_allow_unsafe))]
         pub trait Owns {}
         #[cfg(rattlec_allow_unsafe)]
         pub unsafe trait Owns {}
         pub trait Affine {}
         impl<T: ?Sized> Affine for T {}
+    }
+
+    pub mod process {
+        pub use ::std::process::*;
+
+        #[derive(Clone, Copy, Debug, Default, PartialEq)]
+        pub struct ExitCode(u8);
+        impl ExitCode {
+            pub const SUCCESS: Self = Self(0);
+            pub const FAILURE: Self = Self(1);
+            pub fn to_u8(self) -> u8 { self.0 }
+        }
+        impl From<u8> for ExitCode {
+            fn from(value: u8) -> Self { Self(value) }
+        }
+        impl ::std::process::Termination for ExitCode {
+            fn report(self) -> ::std::process::ExitCode { self.0.into() }
+        }
+
+        pub trait Termination {
+            fn report(self) -> ExitCode;
+        }
+        impl Termination for ExitCode {
+            fn report(self) -> ExitCode { self }
+        }
+        impl Termination for () {
+            fn report(self) -> ExitCode { ExitCode::SUCCESS }
+        }
+        impl<T: Termination, E: ::std::fmt::Debug> Termination for Result<T, E> {
+            fn report(self) -> ExitCode {
+                match self {
+                    Ok(value) => value.report(),
+                    Err(error) => {
+                        eprintln!("Error: {error:?}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+        }
     }
 
     pub mod thread {

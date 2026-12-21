@@ -7,6 +7,28 @@ Build a native preview, catch a bad precondition at the call, and run the
 official proof build on the original crate in parallel. **Only the official
 executable can carry a Rattle verdict.** This project is independent of Anthropic.
 
+## Can three increments leave the counter at one?
+
+Yes. In [this Rattle program](examples/interleavings/split_pair.rt), one worker
+loads zero. A second worker increments the counter twice. The first worker
+then writes its stale result, one. Running the program once could easily miss
+this schedule.
+
+The [regression](tests/test_graph_matrix.py) extracts a bounded graph directly
+from the two worker routines. It finds final counts of 1, 2 and 3. Change
+the first worker to [an atomic increment](examples/interleavings/ticket_pair.rt)
+and only 3 remains. Run the comparison from the repository root with Python 3.11+.
+
+```sh
+python3 -m unittest tests.test_graph_matrix.GraphMatrix.test_split_increment_can_lose_both_concurrent_updates -v
+```
+
+This test uses the built-in graph explorer with sequentially consistent atomics
+and arithmetic modulo four. For temporal properties and replay, try the
+[Stateright examples](docs/stateright.md). For explicit models you can also
+use the [Rattle frontend branch](https://github.com/ANRGUSC/stateright-frontends/tree/frontend/rattle/rattle)
+with the official unproved compiler alone.
+
 ## When should a team enable checks?
 
 Use upstream `--unproved` for quick iteration. Enable the guarded preview in
