@@ -94,7 +94,7 @@ def _operand(tokens, pairs, i):
     raise ValueError("missing operand before checked cast")
 
 
-def _prepare(src, filename, allowed, notes):
+def _prepare(src, filename, allowed, notes, *, compatibility=False):
     tokens = tokenize(src, filename, rattle=filename.endswith(".rt"))
     pairs = matching(tokens, filename)
     words = [t.text.removeprefix("r#") for t in tokens]
@@ -102,6 +102,7 @@ def _prepare(src, filename, allowed, notes):
         words[i:i+8] == ["#", "!", "[", "dialect", "(", "Rust", ")", "]"]
         for i,x in enumerate(words) if x == "#")
     mods, edits = [], []
+    float_lines = set()
     for i, token in enumerate(tokens):
         w = words[i]
         loc = f"{filename}:{token.line}"
@@ -126,8 +127,17 @@ def _prepare(src, filename, allowed, notes):
                 (re.search(r"f(?:32|64)$|^[0-9_]+[eE]", w) or
                  nxt == "." and i+2 < len(tokens) and tokens[i+2].kind == "number"
                  and not (i and words[i-1] == "."))):
-            raise ValueError(f"{loc}: floating point requires a non-NaN proof or Rust dialect")
+            if not compatibility:
+                raise ValueError(f"{loc}: floating point requires a non-NaN proof or Rust dialect")
+            if token.line not in float_lines:
+                notes.append(dict(line=token.line, kind="float", text=w, status="unchecked",
+                                  reason="compatibility uses native floating point without a non-NaN proof"))
+                float_lines.add(token.line)
         if w == "as" and INT.fullmatch(nxt):
+            if compatibility:
+                notes.append(dict(line=token.line, kind="cast", text=nxt, status="unchecked",
+                                  reason="compatibility uses native casts instead of checked casts"))
+                continue
             try:
                 start = tokens[_operand(tokens, pairs, i)].start
             except ValueError as err:
@@ -149,7 +159,7 @@ def _prepare(src, filename, allowed, notes):
     return src, rust, mods
 
 
-def lower(source: Path, *, allow_unsafe=False, strict=False) -> Crate:
+def lower(source: Path, *, allow_unsafe=False, strict=False, compatibility=False) -> Crate:
     root = entrypoint(source)
     files, hashes, notes = {}, {}, []
     pending = [(root, Path("main.rs"), root.parent)]
@@ -163,7 +173,8 @@ def lower(source: Path, *, allow_unsafe=False, strict=False) -> Crate:
         filename = str(path)
         hashes[filename] = sha256(data).hexdigest()
         unit_notes = []
-        prepared, rust, mods = _prepare(data.decode("utf8"), filename, allow_unsafe, unit_notes)
+        prepared, rust, mods = _prepare(data.decode("utf8"), filename, allow_unsafe, unit_notes,
+                                         compatibility=compatibility)
         erased, rows = erase(prepared, filename)
         for item in rows + unit_notes:
             if strict and item["status"] in ("proof-only", "unchecked"):

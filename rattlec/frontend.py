@@ -56,7 +56,7 @@ class Frontend:
         name = self.at(left + 1)
         rest = [t.text for t in self.tokens[left + 2:end]]
         raw = self.source[self.tokens[i].start:self.tokens[end].end]
-        if name == "dialect" and rest == ["(", "Rust", ")"]:
+        if name == "dialect" and rest in (["(", "Rust", ")"], ["(", "Rattle", ")"]):
             # .rt retains contract syntax even when its library dialect is Rust.
             self.record(i, name, raw)
             self.replace(i, end)
