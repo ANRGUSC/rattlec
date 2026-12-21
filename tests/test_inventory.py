@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from tools.inventory import compare_frozen, groups, inventory, invoke
-from tools.inventory import classify, clean_overlap, outcome, repeated_observations, summary
+from tools.inventory import classify, clean_overlap, outcome, repeated_observations, summary, threshold_failures
 
 
 class InventoryTests(unittest.TestCase):
@@ -108,3 +108,15 @@ class InventoryTests(unittest.TestCase):
                          dict(repeated_disagreements=2, observed_overlap=["x"], no_observed_overlap=["y"]))
         self.assertEqual(outcome(dict(official=official, preview=preview,
                                       compatibility=official), preview="compatibility"), "match")
+
+
+    def test_independent_threshold_gates(self):
+        report = {"frozen": {"eligible": 463, "matching": 400},
+                  "compatibility_frozen": {"eligible": 463, "matching": 440}}
+        self.assertEqual(threshold_failures(report, 400, 440), [])
+        self.assertEqual(threshold_failures(report, 440, 440),
+                         ["frozen: 400/463 matches; required 440"])
+        self.assertEqual(threshold_failures(report, compatibility=441),
+                         ["compatibility_frozen: 440/463 matches; required 441"])
+        self.assertTrue(threshold_failures({"frozen": {"eligible": 462, "matching": 440}}, 440))
+        self.assertTrue(threshold_failures({}, 440))

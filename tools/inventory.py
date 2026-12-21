@@ -221,12 +221,29 @@ def repeated_observations(rows, mode):
                 no_observed_overlap=sorted(r["path"] for r in repeated if not r[key]))
 
 
+def threshold_failures(report, guarded=None, compatibility=None):
+    failures = []
+    for key, threshold in (("frozen", guarded), ("compatibility_frozen", compatibility)):
+        if threshold is None:
+            continue
+        metric = report.get(key, {})
+        if metric.get("eligible") != 463:
+            failures.append(f"{key}: expected the frozen 463-entry denominator")
+        elif metric.get("matching", -1) < threshold:
+            failures.append(f"{key}: {metric.get('matching', 0)}/463 matches; required {threshold}")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Upstream rattle/ workspace")
     parser.add_argument("--measure", action="store_true")
     parser.add_argument("--compatibility", action="store_true",
                         help="also measure explicit unchecked native translation (separate score)")
+    parser.add_argument("--require-frozen-matches", type=int, metavar="N",
+                        help="fail after saving report if guarded exact frozen matches are fewer than N")
+    parser.add_argument("--require-compatibility-frozen-matches", type=int, metavar="N",
+                        help="same gate for the separate unchecked score (requires --compatibility)")
     parser.add_argument("--repeat", type=int, default=1, metavar="N",
                         help="repeat clean disagreements independently N times (diagnostic only, 1–10)")
 
@@ -234,8 +251,13 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.repeat <= 10:
         parser.error("--repeat must be between 1 and 10")
-    if not args.measure and (args.compatibility or args.repeat != 1):
-        parser.error("--compatibility and --repeat require --measure")
+    thresholds = (args.require_frozen_matches, args.require_compatibility_frozen_matches)
+    if any(n is not None and not 0 <= n <= 463 for n in thresholds):
+        parser.error("frozen match thresholds must be in 0–463")
+    if args.require_compatibility_frozen_matches is not None and not args.compatibility:
+        parser.error("--require-compatibility-frozen-matches requires --compatibility")
+    if not args.measure and (args.compatibility or args.repeat != 1 or any(n is not None for n in thresholds)):
+        parser.error("measurement options require --measure")
     root = args.root.resolve()
     rows = inventory(root)
     args.out.parent.mkdir(exist_ok=True, parents=True)
@@ -269,6 +291,7 @@ def main():
                 }
         args.out.write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(stats), flush=True)
+        return report
     save()
     if args.measure:
         root, compiler = _toolchain(None, root)
@@ -284,7 +307,10 @@ def main():
                     row["compatibility_status"] = outcome(row, preview="compatibility")
                 print(row["status"], row["path"], flush=True)
         finally:
-            save()
+            report = save()
+        failures = threshold_failures(report, *thresholds)
+        if failures:
+            raise SystemExit("\n".join(failures))
         if not summary(rows)["eligible"]:
             raise SystemExit("No eligible upstream executions")
 
