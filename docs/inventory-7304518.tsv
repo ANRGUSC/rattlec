@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 8355)
-Total output lines: 621
-
 path	status
 examples/chunks/tests/src/main.rt	official_rejection
 examples/exprc/cli/src/main.rt	official_rejection
@@ -306,7 +303,32 @@ tests/first_programs/lunar_lander/src/main.rt	match
 tests/first_programs/matrix_product/src/main.rt	official_signal_or_stderr
 tests/first_programs/maze/src/main.rt	match
 tests/first_programs/maze_solver/src/main.rt	match
-tests/first_p…355 tokens truncated…nstants/kept_pointers/main.rs	preview_rejection
+tests/first_programs/meter_ring_buffer/src/main.rt	official_signal_or_stderr
+tests/first_programs/prime_explorer/src/main.rt	match
+tests/first_programs/rpn/src/main.rt	match
+tests/first_programs/search_tree/src/main.rt	match
+tests/first_programs/sequences/src/main.rt	match
+tests/first_programs/settings_parser/src/main.rt	match
+tests/first_programs/shape_report/src/main.rt	match
+tests/first_programs/shapes/src/main.rt	match
+tests/first_programs/tic_tac_toe/src/main.rt	match
+tests/first_programs/todo/src/main.rt	match
+tests/first_programs/weekly_timesheet/src/main.rt	official_signal_or_stderr
+tests/first_programs/word_frequency/src/main.rt	match
+tests/generate/src/main.rt	official_signal_or_stderr
+tests/language/binders/src/main.rt	preview_rejection
+tests/language/comparisons/src/main.rt	match
+tests/language/constants/across_crates/src/main.rt	official_rejection
+tests/language/constants/apart/src/main.rt	official_rejection
+tests/language/constants/array_rests/main.rt	match
+tests/language/constants/borrowed_fields/main.rt	match
+tests/language/constants/borrowed_values/dropped/src/main.rt	match
+tests/language/constants/borrowed_values/src/main.rt	official_rejection
+tests/language/constants/closure_types/src/main.rt	match
+tests/language/constants/closures/src/main.rt	official_rejection
+tests/language/constants/forwarded_slices/main.rt	match
+tests/language/constants/generic_statics/main.rt	match
+tests/language/constants/kept_pointers/main.rs	preview_rejection
 tests/language/constants/kept_pointers_proved/src/main.rs	match
 tests/language/constants/late_scalars/main.rt	match
 tests/language/constants/maybe_nan/src/main.rt	preview_rejection
