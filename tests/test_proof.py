@@ -1,4 +1,5 @@
 """Protocol tests. Fake executables validate wiring and never establish Rattle proofs."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -57,6 +58,8 @@ print('Bazel fixture ran')
 """)
 
     def test_checked_build_uses_original_tree(self):
+        sibling = self.src.parent / "other.rs"
+        sibling.write_text("fn helper() {}")
         for folder in ("specs", "lemmas", "proofs"):
             (self.crate / folder).mkdir()
             (self.crate / folder / "Lib.antt").write_text(folder)
@@ -70,6 +73,9 @@ for folder in ('specs', 'lemmas', 'proofs'):
         status = run_proof(self.crate, self.out, rattle_root=self.root.parent)
         self.assertEqual(status["status"], "proved", Path(status["log"]).read_text())
         self.assertEqual(status["returncode"], 0)
+        self.assertEqual(status["source_hashes"], {
+            str(file): hashlib.sha256(file.read_bytes()).hexdigest() for file in (self.src, sibling)
+        })
         self.assertEqual(Path(status["binary"]).read_text(), "fixture")
         self.assertEqual(json.loads((self.out / "status.json").read_text()), status)
         self.assertFalse(list(Path(status["cwd"]).glob("case_*")))

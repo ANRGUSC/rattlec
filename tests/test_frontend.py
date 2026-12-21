@@ -102,6 +102,16 @@ fn caller() -> u8 { f(ghost { 5 }, 1) }"""
         self.assertNotIn("dialect", rust)
         self.assertEqual(rows[1]["status"], "runtime")
 
+    def test_declaration_and_ordinary_identifier(self):
+        src = """trait T {
+    fn make<U>() -> u8 where U: Copy ghost n: { ℕ };
+}
+fn body() { let spec = true; if spec { println!("ok"); } }"""
+        rust, rows = erase(src)
+        self.assertRegex(rust, r"where U: Copy\s+;")
+        self.assertEqual(rows[0]["function"], "make")
+        self.assertIn("if spec {", rust)
+
     def test_nested_closure_and_async_contracts(self):
         src = """async fn f() -> u8 ensures { result ≡ 2 } {
     let bump = |x: u8| -> u8

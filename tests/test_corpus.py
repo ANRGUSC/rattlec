@@ -1,9 +1,11 @@
 """Offline checks of the frozen upstream sample and its expected behaviors."""
 import os
 import shutil
-import unittest
+import subprocess
 import tempfile
+import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fixtures.compatibility import Case, cases, run_case
 from rattlec.lower import lower
@@ -11,6 +13,22 @@ from rattlec.lexer import matching, tokenize
 
 
 class Corpus(unittest.TestCase):
+    def test_unrelated_rejections_and_exits_fail(self):
+        negative = Case("errors", "moved.rt", "", error="E0382")
+        panics = Case("first_programs", "trap.rt", "", panic="panicked")
+        clean = Case("programs", "hello.rt", "", stdout="hello\n")
+        ok = subprocess.CompletedProcess([], 0, "", "")
+        for case, outcomes, expected in [
+            (negative, [ok], "unexpected_acceptance"),
+            (negative, [subprocess.CompletedProcess([], 1, "", "E0601")], "wrong_rejection"),
+            (negative, [subprocess.CompletedProcess([], 1, "", "E0382")], "pass"),
+            (panics, [ok, subprocess.CompletedProcess([], 1, "", "")], "expected_panic_missing"),
+            (clean, [ok, ok], "stdout_mismatch"),
+            (clean, [ok, subprocess.TimeoutExpired("program", 10)], "run_timeout"),
+        ]:
+            with self.subTest(expected=expected), patch("subprocess.run", side_effect=outcomes):
+                self.assertEqual(run_case(case)[0], expected)
+
     def test_inventory_and_lowering(self):
         suite = list(cases())
         self.assertEqual(len(suite), 37)

@@ -1,0 +1,51 @@
+name: Pinned Rattle comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/oracle.yml', 'tools/compare.py']
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [unproved, proved]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: CS21B043/setup-rattle@243b80176b64ddf5616130a495b682075519e625
+        with:
+          cache-proofs: 'false'
+          swap-gb: '12'
+      - name: Verify compiler identity
+        run: |
+          echo "RATTLE_ROOT=$RATTLE_WORKSPACE" >> "$GITHUB_ENV"
+          test "$(git -C "$RATTLE_WORKSPACE" rev-parse HEAD)" = 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          echo "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  $RATTLE_WORKSPACE/build/rattle" | sha256sum -c
+          rustc -vV
+      - name: Prepare upstream unproved interfaces and compare
+        if: matrix.mode == 'unproved'
+        run: |
+          (cd "$RATTLE_ROOT" && bazel build --jobs=2 --output_groups=code //library/{core,os,access,heap,global,alloc,std})
+          python3 -m tools.compare
+      - name: Check a valid and a false contract with the upstream prover
+        if: matrix.mode == 'proved'
+        run: |
+          RATTLEC_LIVE_PROOF=1 python3 -m unittest -v tests.test_proof.LiveProofTest
+          python3 -m rattlec run examples/increment.rt --prove || { tail -100 target/rattlec/increment/proof/build.log; exit 1; }
+          cat target/rattlec/increment/proof/status.json
+          target/rattlec/increment/proof/proved
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: oracle-${{ matrix.mode }}
+          path: |
+            target/comparison.json
+            target/rattlec/*/proof/*.json
+            target/rattlec/*/proof/*.log
+          if-no-files-found: ignore

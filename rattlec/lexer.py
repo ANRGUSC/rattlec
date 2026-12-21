@@ -89,6 +89,8 @@ def _is_antt(tokens: list[Token]) -> bool:
     if not tokens:
         return False
     prev = tokens[-1]
+    if len(tokens) > 1 and tokens[-2].text in ("if", "while", "match", "return", "."):
+        return False
     if prev.text in CLAUSES or prev.text == "ghost":
         return True
     if len(tokens) > 1:

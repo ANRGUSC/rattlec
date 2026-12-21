@@ -23,8 +23,8 @@ class Site:
 class Frontend:
     def __init__(self, source: str, filename: str):
         self.source, self.filename = source, filename
-        self.rust = filename.endswith(".rs")
-        self.tokens = tokenize(source, filename, rattle=not self.rust)
+        self.rust_file = filename.endswith(".rs")
+        self.tokens = tokenize(source, filename, rattle=not self.rust_file)
         self.pairs = matching(self.tokens, filename)
         self.records: list[dict] = []
         self.sites: dict[int, Site] = {}
@@ -60,7 +60,7 @@ class Frontend:
             # .rt retains contract syntax even when its library dialect is Rust.
             self.record(i, name, raw)
             self.replace(i, end)
-        elif not self.rust:
+        elif not self.rust_file:
             if name in ("total", "partial", "never_panics", "unconfined") and not rest:
                 self.record(i, name, raw)
                 self.replace(i, end)
@@ -171,15 +171,23 @@ class Frontend:
         return Site(name, params, result, context, clauses)
 
     def erase_group(self, i: int, j: int, row: dict) -> int:
-        if row["kind"] == "ghost" and self.at(j) in (",", ";", ")", "}"):
+        decl = False
+        if row["kind"] == "ghost" and self.at(j) == ";":
+            # A declaration may end in a ghost parameter after a return
+            # type or where clause. Preserve the fn's semicolon in that case.
+            k = i - 1
+            while k >= 0 and self.at(k) not in ("{", "}", ";"):
+                if self.at(k) == "fn" and self.tokens[k + 1].kind == "ident":
+                    decl = True
+                    break
+                k = self.pairs[k] - 1 if self.at(k) in (")", "]") else k - 1
+        if row["kind"] == "ghost" and self.at(j) in (",", ";", ")", "}") and not decl:
             # Imports, fields, arguments and trait members own their separator.
-            # A declaration ending in a ghost parameter retains its semicolon.
             if self.at(i - 1) == "pub":
                 i -= 1
             elif self.at(i - 1) == ")" and self.at(self.pairs[i - 1] - 1) == "pub":
                 i = self.pairs[i - 1] - 1
-            separator = self.at(j) == "," or (self.at(j) == ";" and self.at(i - 1) != ")")
-            last = j if separator else j - 1
+            last = j if self.at(j) in (",", ";") else j - 1
             self.replace(i, last)
             return last + 1
         clauses = [row]
@@ -205,7 +213,7 @@ class Frontend:
             if t == "#":
                 i = self.attribute(i)
                 continue
-            if self.rust:
+            if self.rust_file:
                 i += 1
                 continue
             if (t == "prove" and self.at(i + 1) == "!" and i + 2 < len(self.tokens)

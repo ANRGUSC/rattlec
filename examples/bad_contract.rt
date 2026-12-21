@@ -1,0 +1,9 @@
+// Expected to trap before the addition. This is an intentional negative test.
+fn increment(n: u8) -> u8
+    requires { n < 255 }
+    ensures { result ≡ n + 1 }
+{
+    n + 1
+}
+
+fn main() -> u8 { increment(255) }

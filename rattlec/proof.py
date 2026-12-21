@@ -170,6 +170,17 @@ def _digest(file):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def _source_hashes(src, crate, staged):
+    """Index the compiler inputs by their original absolute filenames."""
+    if not crate:
+        return {str(src): _digest(staged / "src" / src.name if staged else src)}
+    tree = (staged or crate) / "src"
+    return {
+        str(crate / "src" / f.relative_to(tree)): _digest(f)
+        for f in sorted(tree.rglob("*")) if f.suffix in (".rt", ".rs") and f.is_file()
+    }
+
+
 def run_proof(source, out_dir, *, compiler=None, timeout=None, unproved=False,
               rattle_root=None, upstream_target=False) -> dict:
     """Build the original program, never run it. Use a dedicated output directory."""
@@ -196,8 +207,10 @@ def run_proof(source, out_dir, *, compiler=None, timeout=None, unproved=False,
             parent = _module(root) if staged else out
             with tempfile.TemporaryDirectory(prefix="case_", dir=parent) as tmp:
                 cmd, cwd, artifact = _plan(root, binary, src, crate, name, unproved, Path(tmp), upstream_target)
-                original = Path(tmp) / "src" / src.name if staged else src
-                result["source_sha256"] = hashlib.sha256(original.read_bytes()).hexdigest()
+                inputs = _source_hashes(src, crate, Path(tmp) if staged else None)
+                if str(src) not in inputs:
+                    raise ValueError("Source disappeared while preparing the proof")
+                result.update(source_sha256=inputs[str(src)], source_hashes=inputs)
                 result.update(command=cmd, cwd=str(cwd))
                 _write(status, json.dumps(result, indent=2) + "\n")
                 run = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stream,

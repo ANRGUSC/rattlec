@@ -1,0 +1,7 @@
+// Expected to fail at compile time. Both aliases remain live through the sum.
+fn main() -> u8 {
+    let mut n = 0;
+    let a = &mut n;
+    let b = &mut n;
+    *a + *b
+}

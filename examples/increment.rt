@@ -1,0 +1,15 @@
+// The precondition makes the addition fit. The preview still checks for overflow.
+#[total]
+fn increment(n: u8) -> u8
+    requires { n < 255 }
+    ensures { result ≡ n + 1 }
+{
+    n + 1
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    increment(41) - 42
+}

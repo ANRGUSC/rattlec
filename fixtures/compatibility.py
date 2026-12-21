@@ -81,7 +81,7 @@ def classify(case, root):
     source.write_text(case.source)
     try:
         built = subprocess.run(
-            [sys.executable, "-m", "rattlec", "build", source, "-o", binary],
+            [sys.executable, "-m", "rattlec", "build", source, "--out-dir", root / "out", "-o", binary],
             cwd=HERE.parent, capture_output=True, text=True, timeout=90,
         )
     except subprocess.TimeoutExpired:
@@ -90,6 +90,8 @@ def classify(case, root):
         log = built.stdout + built.stderr
         if "Traceback (most recent call last)" in log or "internal compiler error" in log:
             return "compiler_crash", log
+        if built.returncode == 2:
+            return "compiler_unavailable_or_error", log
         if case.error:
             return ("pass", "") if case.error in log else ("wrong_rejection", log)
         return "compile_failure", log
