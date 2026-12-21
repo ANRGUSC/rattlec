@@ -29,6 +29,8 @@ python3 -m rattlec build path/to/src/main.rt --prove
 python3 -m rattlec run path/to/src/main.rt --prove
 ```
 
+If there is no `proofs/` directory, the external runner adds the upstream default tactic to a temporary `proofs/Lib.antt` and records `automatic_tactic` in the status. The tactic still has to discharge every obligation. Existing proof directories are copied without modification. Upstream targets use their own proof configuration.
+
 For `src/main.rt` or `src/main.rs`, the proof runner stages unchanged copies of `src/`, `specs/`, `lemmas/` and `proofs/`. Preserve the crate directory name if the AnTT files refer to it by name. A standalone file outside `src/` is copied alone. This path supports a binary with core and std dependencies. Symlinked crate trees and custom project rules are unsupported. Avoid editing the crate until both builds have read their inputs.
 
 The runner uses the [external-module pattern](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/outside) and generates a fresh package with `rattle_binary(proved = True)`. Bazel checks the proof dependencies and produces the final verdict through [Rattle's rules](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/bazel/rules.bzl). The module lives in `$XDG_CACHE_HOME/rattlec` (default `~/.cache/rattlec`) to reuse the library cache. The temporary package is removed after the build. For upstream fixtures in `tests/programs` and `tests/first_programs`, `--upstream-target` lets a supported `program_test` use its own declared dependencies.

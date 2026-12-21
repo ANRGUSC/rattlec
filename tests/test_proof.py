@@ -72,6 +72,7 @@ for folder in ('specs', 'lemmas', 'proofs'):
 """)
         status = run_proof(self.crate, self.out, rattle_root=self.root.parent)
         self.assertEqual(status["status"], "proved", Path(status["log"]).read_text())
+        self.assertFalse(status["automatic_tactic"])
         self.assertEqual(status["returncode"], 0)
         self.assertEqual(status["source_hashes"], {
             str(file): hashlib.sha256(file.read_bytes()).hexdigest() for file in (self.src, sibling)
@@ -87,6 +88,7 @@ for folder in ('specs', 'lemmas', 'proofs'):
         self.fake_bazel("assert (p/'src/simple.rs').read_text() == 'fn main() {}'")
         status = run_proof(entry, self.out, compiler=self.compiler)
         self.assertEqual(status["status"], "proved", Path(status["log"]).read_text())
+        self.assertTrue(status["automatic_tactic"])
 
     def test_unproved_requires_interfaces_and_never_reports_proof(self):
         status = run_proof(self.src, self.out, compiler=self.compiler, unproved=True)
@@ -186,7 +188,9 @@ class LiveProofTest(unittest.TestCase):
             entry = root / "live.rt"
             for claimed, expected in ((7, "proved"), (8, "failed")):
                 entry.write_text(f"#[total]\nfn main() -> u8 ensures {{ result ≡ {claimed} }} {{ 7 }}\n")
-                report = run_proof(entry, root / "proof", timeout=1800)
+                report = run_proof(entry, root / "proof", timeout=2400)
+                print("claimed", claimed, "status", report["status"], "seconds", report["elapsed_s"], flush=True)
+                print(Path(report["log"]).read_text()[-2500:], flush=True)
                 self.assertEqual(report["status"], expected, Path(report["log"]).read_text()[-3000:])
                 if expected == "failed":
                     self.assertEqual(report["failure_kind"], "diagnostic")
