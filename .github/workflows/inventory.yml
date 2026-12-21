@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [campaign/coverage, main]
-    paths: ['tools/inventory.py', 'tests/test_inventory.py', '.github/workflows/inventory.yml']
+    paths: ['rattlec/lower.py', 'tools/inventory.py', 'tests/test_inventory.py', '.github/workflows/inventory.yml']
 permissions:
   contents: read
 jobs:
