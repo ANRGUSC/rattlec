@@ -1,0 +1,23 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+
+static X: AtomicU32 = AtomicU32::new(0);
+static Y: AtomicU32 = AtomicU32::new(0);
+
+#[total]
+fn split() {
+    let old = X.load(Ordering::SeqCst);
+    X.store(old + 1, Ordering::SeqCst);
+}
+
+#[total]
+fn copy() {
+    let old = Y.load(Ordering::SeqCst);
+    X.store(old, Ordering::SeqCst);
+}
+
+#[total]
+fn main() -> u8 {
+    thread::join(|| split(), || copy());
+    0
+}
