@@ -158,3 +158,21 @@ then run `python3 -m tools.compare` for the same-source comparison.
 bootstrap of upstream, checks its digest, and builds library interfaces from
 the pinned checkout. Both build paths use the same source revision. Review
 the trust assumptions before relying on any result.
+
+### Experimental unchecked native compatibility
+
+Use `--compatibility` only for trusted code on a disposable environment. It
+enables unsafe source, native casts and floating point without non-NaN proof,
+and may enable unstable Rust features in the generated crate. No safety or proof
+claim applies. It does not use the upstream compiler as a fallback. It cannot
+be combined with `--strict`, `--prove`, or `--unproved`, and its build report
+is `compatibility.json`, separate from `preview.json`. The [inventory
+documentation](docs/inventory.md#explicit-experimental-native-compatibility)
+describes its separately reported score.
+
+The backend uses Rust edition 2024 by default to reflect Rattle's dialect
+temporary lifetimes and let chains. It selects 2021 for unescaped `gen` names
+or retries when rustc specifically rejects older implicit-reference pattern
+bindings. This is an approximation of mixed Rattle dialect semantics, not a
+full edition emulator. Use `--edition 2021` or `--edition 2024` to override
+that choice; the actual edition is recorded in the build report.

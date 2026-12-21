@@ -111,9 +111,11 @@ def invoke(command, cwd, seconds, *, compile_step=False):
         return result
 
 
-def measure(root, compiler, src, work):
+def measure(root, compiler, src, work, *, compatibility=False, repeat=1):
     row = {}
-    for mode in ("official", "preview"):
+    executables = {}
+    modes = ("official", "preview", "compatibility") if compatibility else ("official", "preview")
+    for mode in modes:
         out = work / mode
         out.mkdir()
         if mode == "official":
@@ -122,17 +124,44 @@ def measure(root, compiler, src, work):
             exe = out / "program"
             cmd = [sys.executable, "-m", "rattlec", "build", src, "--out-dir",
                    out / "build", "-o", exe]
+            if mode == "compatibility":
+                cmd.append("--compatibility")
             cwd = Path.cwd()
         build = row[mode] = invoke(cmd, cwd, 60, compile_step=True)
         if build.get("exit") == 0 and exe.is_file():
             run = out / "run"
             run.mkdir()
             build["run"] = invoke([exe], run, 4)
+            executables[mode] = exe
+    # Preserve the first observation and its exact match score. Repeat only
+    # clean disagreements, with independent fresh directories each time.
+    for mode in modes[1:]:
+        if repeat > 1 and outcome(row, preview=mode) == "difference":
+            observations = {}
+            for side in ("official", mode):
+                if side == "official" and "official_repeat" in row:
+                    observations[side] = row["official_repeat"]
+                    continue
+                observations[side] = [row[side]["run"]]
+                for i in range(1, repeat):
+                    run_dir = work / side / f"repeat-{i}"
+                    run_dir.mkdir()
+                    observations[side].append(invoke([executables[side]], run_dir, 4))
+                row[side + "_repeat"] = observations[side]
+            row[mode + "_overlap"] = clean_overlap(*observations.values())
     return row
 
 
-def outcome(row):
-    for key in ("official", "preview"):
+def clean_overlap(left, right):
+    """Any identical clean outcome among independent repetitions (not a match)."""
+    def clean(runs):
+        return {(r["exit"], r["stdout"]) for r in runs
+                if not r.get("timeout") and r["exit"] >= 0 and not r["has_stderr"]}
+    return bool(clean(left) & clean(right))
+
+
+def outcome(row, *, preview="preview"):
+    for key in ("official", preview):
         build = row[key]
         if build.get("timeout"):
             return key + "_compile_timeout"
@@ -145,7 +174,7 @@ def outcome(row):
             return key + "_run_timeout"
         if run["exit"] < 0 or run["has_stderr"]:
             return key + "_signal_or_stderr"
-    return "match" if row["official"]["run"] == row["preview"]["run"] else "difference"
+    return "match" if row["official"]["run"] == row[preview]["run"] else "difference"
 
 
 def summary(rows):
@@ -170,10 +199,10 @@ def groups(rows):
     return {name: summary(files) for name, files in sorted(buckets.items())}
 
 
-def compare_frozen(rows, table):
+def compare_frozen(rows, table, *, status_key="status"):
     with table.open() as source:
         previous = {r["path"]: r["status"] for r in csv.DictReader(source, delimiter="\t")}
-    current = {r["path"]: r.get("status", "unmeasured") for r in rows if r["kind"] == "entry"}
+    current = {r["path"]: r.get(status_key, "unmeasured") for r in rows if r["kind"] == "entry"}
     frozen = {path for path, status in previous.items() if not status.startswith("official_")}
     before = {path for path in frozen if previous[path] == "match"}
     now = {path for path in frozen if current.get(path) == "match"}
@@ -184,12 +213,29 @@ def compare_frozen(rows, table):
                 added=sorted(current.keys() - previous.keys()))
 
 
+def repeated_observations(rows, mode):
+    key = mode + "_overlap"
+    repeated = [r for r in rows if key in r]
+    return dict(repeated_disagreements=len(repeated),
+                observed_overlap=sorted(r["path"] for r in repeated if r[key]),
+                no_observed_overlap=sorted(r["path"] for r in repeated if not r[key]))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Upstream rattle/ workspace")
     parser.add_argument("--measure", action="store_true")
+    parser.add_argument("--compatibility", action="store_true",
+                        help="also measure explicit unchecked native translation (separate score)")
+    parser.add_argument("--repeat", type=int, default=1, metavar="N",
+                        help="repeat clean disagreements independently N times (diagnostic only, 1–10)")
+
     parser.add_argument("--out", type=Path, default=Path("target/inventory.json"))
     args = parser.parse_args()
+    if not 1 <= args.repeat <= 10:
+        parser.error("--repeat must be between 1 and 10")
+    if not args.measure and (args.compatibility or args.repeat != 1):
+        parser.error("--compatibility and --repeat require --measure")
     root = args.root.resolve()
     rows = inventory(root)
     args.out.parent.mkdir(exist_ok=True, parents=True)
@@ -197,6 +243,8 @@ def main():
     def save():
         stats = summary(rows)
         report = dict(pin=PIN, summary=stats, groups=groups(rows), files=rows)
+        if args.measure:
+            report["measurement_options"] = dict(compatibility=args.compatibility, repeat=args.repeat)
         if not stats["statuses"].get("unmeasured"):
             baseline = Path(__file__).resolve().parents[1] / "docs/inventory-7304518.tsv"
             report["rejections"] = dict(Counter(
@@ -205,6 +253,20 @@ def main():
             print("rejections", json.dumps(report["rejections"]), flush=True)
             report["frozen"] = compare_frozen(rows, baseline)
             print("frozen", json.dumps(report["frozen"]), flush=True)
+            if args.compatibility:
+                compat = [dict(r, status=r.get("compatibility_status", "unmeasured")) for r in rows]
+                report["compatibility_summary"] = summary(compat)
+                report["compatibility_frozen"] = compare_frozen(rows, baseline, status_key="compatibility_status")
+                report["compatibility_rejections"] = dict(Counter(
+                    row["compatibility"]["category"] for row in rows
+                    if row.get("compatibility_status") == "compatibility_rejection"
+                ).most_common())
+                print("unchecked compatibility frozen", json.dumps(report["compatibility_frozen"]), flush=True)
+            if args.repeat > 1:
+                report["repeated_observations"] = {
+                    mode: repeated_observations(rows, mode)
+                    for mode in (("preview", "compatibility") if args.compatibility else ("preview",))
+                }
         args.out.write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(stats), flush=True)
     save()
@@ -215,8 +277,11 @@ def main():
                 if row["kind"] != "entry":
                     continue
                 with tempfile.TemporaryDirectory() as tmp:
-                    row.update(measure(root, compiler, root / row["path"], Path(tmp)))
+                    row.update(measure(root, compiler, root / row["path"], Path(tmp),
+                                       compatibility=args.compatibility, repeat=args.repeat))
                 row["status"] = outcome(row)
+                if args.compatibility:
+                    row["compatibility_status"] = outcome(row, preview="compatibility")
                 print(row["status"], row["path"], flush=True)
         finally:
             save()

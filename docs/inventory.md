@@ -104,3 +104,22 @@ code or frontend reason. Each failed compiler invocation carries a short
 `diagnostic` extracted independently of the original 400-byte stderr prefix,
 so long proof-only warnings cannot hide the first Rust error. These extra
 fields affect neither the execution comparison nor eligibility.
+
+## Explicit experimental native compatibility
+
+On a disposable runner, `python3 -m tools.inventory "$RATTLE_ROOT" --measure
+--compatibility --repeat 3` preserves the original guarded comparison and
+measures a second native translation with `rattlec build --compatibility`.
+The second path permits trusted unsafe operations, native numeric casts and
+floating point without Rattle's non-NaN proof. It may enable unstable rustc
+features scoped to the generated crate. It does not invoke the upstream
+compiler as a fallback, and it is not a proof, memory-safety guarantee or
+substitute for guarded preview. `compatibility_frozen` and
+`compatibility_summary` report its separate exact first-run score; the original
+`frozen` and `summary` fields remain the guarded comparison.
+
+Three independent runs for clean disagreements are diagnostic only. An observed
+overlap of exact exit status and stdout digest with no stderr may indicate
+nondeterministic behavior, but can also occur by chance and is not equivalence.
+`repeated_observations` and the individual run hashes record overlap and
+disagreement without changing either numerator or the frozen denominator.
