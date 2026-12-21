@@ -32,15 +32,18 @@ def inventory(root):
         return subprocess.check_output(["git", "-C", root, *cmd])
     if git("rev-parse", "HEAD").decode().strip() != PIN:
         raise ValueError(f"Expected upstream revision {PIN}")
-    files = git("ls-files", "-z").decode().split("\0")
+    files = set(git("ls-files", "-z").decode().split("\0"))
     rows = []
     for name in sorted(files):
         kind = classify(name)
         if kind:
             src = root / name
-            if src.is_symlink() or not src.resolve().is_relative_to(root):
+            if not src.resolve().is_relative_to(root):
                 raise ValueError(f"Unexpected linked source {src}")
-            rows.append(dict(path=name, kind=kind,
+            target = src.resolve().relative_to(root).as_posix()
+            if target not in files:
+                raise ValueError(f"Untracked source target {target}")
+            rows.append(dict(path=name, kind=kind, target=target,
                              sha256=hashlib.sha256(src.read_bytes()).hexdigest()))
     if not any(row["kind"] == "entry" for row in rows):
         raise ValueError("No upstream entries in workspace")

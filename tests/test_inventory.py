@@ -48,6 +48,8 @@ class InventoryTests(unittest.TestCase):
                 p = root / name
                 p.parent.mkdir(parents=True)
                 p.write_text("fn main() {}")
+            alias = root / "examples/helper.rt"
+            alias.symlink_to("../tests/programs/src/main.rt")
             git("add", ".")
             git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "pin")
             (root / "examples/main.rt").write_text("untracked")
@@ -55,7 +57,13 @@ class InventoryTests(unittest.TestCase):
                 inventory(root)
             with patch("tools.inventory.PIN", git("rev-parse", "HEAD")):
                 rows = inventory(root)
-            self.assertEqual(len(rows), 2)
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(rows[0]["target"], "tests/programs/src/main.rt")
+            alias.unlink()
+            alias.symlink_to("../../external.rt")
+            with patch("tools.inventory.PIN", git("rev-parse", "HEAD")):
+                with self.assertRaises(ValueError):
+                    inventory(root)
             self.assertEqual(groups(rows)["tests/programs"]["entries"], 1)
 
     def test_invoke(self):
