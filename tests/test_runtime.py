@@ -80,6 +80,56 @@ class NativeRuntimeTests(unittest.TestCase):
             if run:
                 return subprocess.run([binary], text=True, capture_output=True, timeout=10, cwd=d)
 
+    def test_logged_files_and_directory_entries(self):
+        result = self.compile("""
+use std::fs::{File, OpenOptions};
+use std::fs::logged::{Logged, Names};
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
+fn main() {
+    File::create_dir("directory").unwrap();
+    let mut file = File::create("directory/data").unwrap();
+    file.write(b"abc").unwrap();
+    file.write_all_at(b"X", 1).unwrap();
+    assert_eq!(Logged::position(&mut file).unwrap(), 3);
+    file.close().unwrap();
+    let mut file = File::open("directory/data").unwrap();
+    let mut bytes = [0; 3];
+    assert_eq!(file.read(&mut bytes).unwrap(), 3);
+    assert_eq!(&bytes, b"aXc");
+    assert_eq!(Logged::metadata(&mut file).unwrap().len(), 3);
+    drop(file);
+    let mut dir = File::open("directory").unwrap();
+    let mut buf = [0; 24];
+    let mut names = Vec::new();
+    loop {
+        let n = Logged::read_entries(&mut dir, &mut buf).unwrap();
+        if n == 0 { break; }
+        names.extend(Names::new(&buf[..n]).map(|name| name.to_vec()));
+    }
+    names.sort();
+    assert_eq!(names, [b".".to_vec(), b"..".to_vec(), b"data".to_vec()]);
+    File::remove("directory/data").unwrap();
+    File::remove_dir("directory").unwrap();
+    for flags in [0o20000, 0o40000, -1] {
+        assert_eq!(OpenOptions::new().read(true).custom_flags(flags).open("/dev/null").unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput);
+    }
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_logged_streams(self):
+        result = self.compile("""
+use std::{io::{self, Write}, fs::logged::Printer};
+fn main() {
+    let mut printer = Printer::new(io::stdout_session());
+    printer.write_all(b"hello").unwrap();
+    printer.into_inner().end();
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, 'hello')
+
     def test_threads_and_exit(self):
         result = self.compile('''
 use std::thread;
