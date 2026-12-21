@@ -1,0 +1,50 @@
+"""Frozen guard families, strict lowering and detection accounting."""
+from collections import Counter
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from rattlec.lower import lower
+from tools.guard_benchmark import corpus, measure
+
+
+class GuardBenchmark(unittest.TestCase):
+    def test_inventory(self):
+        rows = list(corpus())
+        self.assertEqual(len(rows), 400)
+        self.assertEqual(len({row.name for row in rows}), 400)
+        self.assertEqual(len({row.source for row in rows}), 400)
+        self.assertEqual(Counter((row.group, bool(row.panic)) for row in rows),
+                         {(kind, fault): 100 for kind in ("requires", "ensures")
+                          for fault in (True, False)})
+        for good, bad in zip(rows[::2], rows[1::2]):
+            self.assertEqual(good.source.splitlines()[:2], bad.source.splitlines()[:2])
+            self.assertFalse(good.panic)
+            self.assertEqual(bad.panic, f"rattlec: {good.group} failed at line 2")
+
+    def test_strict_lowering_of_all_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for case in corpus():
+                with self.subTest(case=case.name):
+                    path = Path(tmp) / case.name
+                    path.write_text(case.source)
+                    unit = lower(path, strict=True).units[Path("main.rs")]
+                    self.assertEqual(unit.count(f"rattlec: {case.group} failed at line 2"), 1)
+
+    def test_errors_never_count_as_detections(self):
+        good, bad = list(corpus())[:2]
+        for case, status, detail, expected in [
+            (good, "pass", "", "clean"),
+            (bad, "pass", "", "detected"),
+            (bad, "expected_panic_missing", "exit 2\n", "missed"),
+            (bad, "expected_panic_missing", "exit -6\n", "error"),
+            (bad, "expected_panic_missing", "exit 101\nrattlec: ensures failed at line 2", "wrong_guard"),
+            (bad, "expected_panic_missing", "exit 101\nindex out of bounds", "error"),
+            (good, "unexpected_exit", "rattlec: requires failed at line 2", "false_alarm"),
+            (good, "compile_failure", "rattlec: requires failed at line 2", "error"),
+            (bad, "compile_timeout", "", "error"),
+        ]:
+            with self.subTest(status=status, detail=detail), patch(
+                    "tools.guard_benchmark.run_case", return_value=(status, detail)):
+                self.assertEqual(measure(case)["outcome"], expected)
