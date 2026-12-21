@@ -159,9 +159,19 @@ def _prepare(src, filename, allowed, notes, *, compatibility=False):
                 start = tokens[_operand(tokens, pairs, i)].start
             except ValueError as err:
                 raise ValueError(f"{loc}: {err}") from None
-            if edits and start < edits[-1][1]:
-                raise ValueError(f"{loc}: split nested checked casts into local bindings")
+            # Nested casts are evaluated once, inside-out. A cast chain's
+            # immediate operand is the preceding cast, not its type name.
+            if edits and i and edits[-1][1] == tokens[i-1].end and start >= edits[-1][0]:
+                start = edits[-1][0]
             expr = src[start:token.start]
+            enclosed = []
+            while edits and start < edits[-1][1]:
+                a, b, replacement = edits.pop()
+                if a < start or b > token.start:
+                    raise ValueError(f"{loc}: parenthesize overlapping checked casts")
+                enclosed.append((a, b, replacement))
+            for a, b, replacement in enclosed:
+                expr = expr[:a - start] + replacement + expr[b - start:]
             code = (f'(<::core::primitive::{nxt} as ::core::convert::TryFrom<_>>::try_from('
                     f'{expr}).expect("rattlec: cast to {nxt} failed at line {token.line}"))')
             edits.append((start, tokens[i+1].end, code))
