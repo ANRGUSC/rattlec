@@ -72,3 +72,23 @@ The extractor rejects unsupported synchronization and executable contracts.
 It operates on a restricted source representation, independently of rustc's
 textual MIR. The explicit frontend supports richer application-defined state
 and executable guards.
+
+## Use the official compiler as the gate
+
+The extractor operates on source. It can run after either native compiler,
+without interpreting or executing the generated native program. Prepare
+[the unproved interfaces](proof.md), then run
+
+```sh
+python3 -m rattlec.extract examples/starvation.rt --names L W --unproved -o target/lock.json
+python3 -m tools.compare_extraction
+```
+
+The comparison builds each of the three programs twice, then checks the graph
+bytes. Identical bytes demonstrate that both compilers accept the input and
+that the shared source extractor is independent of the compiler selection.
+It is **one extractor**, so agreement does not validate lowering or establish
+equivalence between generated binaries. The separate upstream
+[`rattle mir` command](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/cli/src/steps.rt)
+produces serialized MIR. Supporting that format would require a decoder and
+a transition semantics for relevant MIR operations.

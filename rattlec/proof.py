@@ -85,6 +85,13 @@ def _stage(src, crate, dest):
     else:
         (dest / "src").mkdir()
         shutil.copyfile(src, dest / "src" / src.name)
+    # Upstream requires the user to opt into the default tactic even for
+    # reflexive arithmetic. Supply it only in an otherwise proof-free snapshot.
+    proofs = dest / "proofs"
+    if not proofs.exists():
+        proofs.mkdir()
+        (proofs / "Lib.antt").write_text(
+            "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n")
     return "src/" + src.name
 
 
@@ -150,7 +157,8 @@ def _plan(root, compiler, src, crate, name, unproved, temp, upstream_target):
            f'rattle_binary(name = "{name}", root = {json.dumps(entry)}, '
            'deps = ["@rattle//library/std"], proved = True)\n')
     cmd = [str(Path(bazel).absolute()), "--ignore_all_rc_files", "build",
-           "--define=checked=off", f"//{temp.name}:{name}"]
+           "--define=checked=off", "--disk_cache=" + str(temp.parent / ".disk-cache"),
+           f"//{temp.name}:{name}"]
     return cmd, temp.parent, temp.parent / "bazel-bin" / temp.name / name
 
 
@@ -207,6 +215,7 @@ def run_proof(source, out_dir, *, compiler=None, timeout=None, unproved=False,
             parent = _module(root) if staged else out
             with tempfile.TemporaryDirectory(prefix="case_", dir=parent) as tmp:
                 cmd, cwd, artifact = _plan(root, binary, src, crate, name, unproved, Path(tmp), upstream_target)
+                result["automatic_tactic"] = bool(staged and not (crate and (crate / "proofs").exists()))
                 inputs = _source_hashes(src, crate, Path(tmp) if staged else None)
                 if str(src) not in inputs:
                     raise ValueError("Source disappeared while preparing the proof")

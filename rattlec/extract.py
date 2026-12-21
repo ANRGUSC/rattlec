@@ -106,6 +106,8 @@ def main(argv=None):
     p.add_argument("source", type=Path)
     p.add_argument("-o", "--output", type=Path, required=True)
     p.add_argument("--names", nargs=2)
+    p.add_argument("--unproved", action="store_true",
+                   help="validate source with upstream build --unproved before source extraction")
     p.add_argument("--modulus", type=int, default=4)
     p.add_argument("--limit", type=int, default=10000)
     a = p.parse_args(argv)
@@ -116,7 +118,10 @@ def main(argv=None):
         with tempfile.TemporaryDirectory() as temp:
             entry = Path(temp) / "input.rt"
             entry.write_bytes(src)
-            rc = compile_preview(["build", str(entry), "--out-dir", str(Path(temp)/"out")])
+            cmd = ["build", str(entry), "--out-dir", str(Path(temp)/"out")]
+            if a.unproved:
+                cmd.append("--unproved")
+            rc = compile_preview(cmd)
             if rc:
                 return rc
         ir = lower(src.decode(), str(a.source))

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [stateright]
-    paths: ['bridge/**', '.github/workflows/workers.yml']
+    paths: ['bridge/*.py', 'bridge/*.rt', 'bridge/*.rs', 'rattlec/extract.py', 'tools/compare_extraction.py', '.github/workflows/workers.yml']
 permissions:
   contents: read
 jobs:
@@ -33,6 +33,7 @@ jobs:
       - name: Compare both workers against the same Stateright-TL engine
         run: |
           (cd "$RATTLE_ROOT" && bazel build --jobs=2 --output_groups=code //library/{core,os,access,heap,global,alloc,std})
+          python3 -m tools.compare_extraction
           cargo build --locked --release --manifest-path sr/engine/Cargo.toml --bin stateright-engine
           export PYTHONPATH="$PWD/sr/python" PATH="$PWD/sr/engine/target/release:$PATH"
           python3 -m bridge.compare
