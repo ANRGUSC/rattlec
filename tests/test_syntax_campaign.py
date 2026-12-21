@@ -152,6 +152,13 @@ fn head<T: DerefSlice<Elem = u8>>(x: &T) -> u8 { x[0] }"""
         self.assertIn("ranks!(fn() -> () => 8)", rust)
         self.assertIn("unknown!(fn() => 8)", rust)
 
+    def test_keyed_by_is_proof_only(self):
+        source = "#[keyed_by(Ord)]\nstruct Key<T: Ord>(T);"
+        rust, notes = erase(source, "x.rt")
+        self.assertNotIn("keyed_by", rust)
+        self.assertIn("T: Ord", rust)
+        self.assertEqual(notes[0]["status"], "proof-only")
+
     @unittest.skipUnless(shutil.which("rustc"), "native Rust compiler required")
     def test_nested_checked_casts_preserve_inner_failure(self):
         source = """fn main() -> u8 {
