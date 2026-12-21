@@ -31,3 +31,28 @@ subset, available only when the caller explicitly enables trusted unsafe code.
 They validate slice lengths and return host errno values. They do not enforce
 Rattle's I/O log or descriptor ownership specifications. Unsupported operations
 are not simulated. Raw descriptors can have normal process side effects.
+
+## Implemented in the campaign branch
+
+- Proof-only and dialect annotations, level parameters, macro syntax, and
+  a subset of named-implementation and thread-local constructs. The latter
+  require the explicit compatibility mode.
+- Native files, directory iteration, positional vectored I/O, collection and
+  fallible allocation helpers, and promise/thread synchronization.
+- Rust edition selection and experimental syntax in explicit compatibility
+  mode. The guarded and unchecked artifacts and reports are separate.
+- Slice copy operations including the distinction between `Copy` and `Clone`;
+  raw memory intrinsics remain unsafe and require explicit opt-in.
+
+The intermediate local replay of 463 historical official outputs recovered
+338 exact guarded matches (73.00%) and 378 exact unchecked matches (81.64%).
+Further changes followed that replay. This is not a fresh paired hosted
+measurement or evidence of the 95% acceptance target. See the integration
+branch's Upstream inventory workflow artifact for the current paired result.
+
+Open gaps include named witness selection, dynamic and async trait methods,
+Rattle-specific pinning and layouts, allocator-reuse guarantees, exact
+rounded floating point, and non-standard collection behavior. Host resolver
+errors and scheduler-dependent output may also differ. A future effort should
+prioritize supporting these semantics rather than suppressing diagnostics or
+changing the frozen corpus.

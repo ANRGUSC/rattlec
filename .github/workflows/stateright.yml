@@ -1,7 +1,7 @@
 name: Stateright integration
 on:
   push:
-    branches: [main, stateright]
+    branches: [main, stateright, campaign2/integration]
   workflow_dispatch:
 permissions:
   contents: read

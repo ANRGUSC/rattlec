@@ -2,7 +2,7 @@ name: Paired runtime contracts
 on:
   workflow_dispatch:
   push:
-    branches: [campaign/guards, main]
+    branches: [campaign/guards, main, campaign2/integration]
     paths: ['tools/guard_benchmark.py', 'tests/test_guard_benchmark.py', 'rattlec/**', 'fixtures/compatibility.py', '.github/workflows/guard-benchmark.yml']
   pull_request:
     paths: ['tools/guard_benchmark.py', 'tests/test_guard_benchmark.py', 'rattlec/**', 'fixtures/compatibility.py', '.github/workflows/guard-benchmark.yml']
