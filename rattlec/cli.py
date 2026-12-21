@@ -122,7 +122,9 @@ def preview(a, rest, report):
         emit = f"{kind}={tmp}/artifact"
         if a.mir:
             emit += f",mir={tmp}/preview.mir"
-        cmd = compiler + [str(entry), "--emit=" + emit] + flags
+        # Explicit --emit paths only isolate the final artifacts. rustc
+        # otherwise deposits same-named .rcgu.o files in the shared cwd.
+        cmd = compiler + [str(entry), "--out-dir", tmp, "--emit=" + emit] + flags
         report.update(command=cmd, borrow_checker="polonius-next" if a.polonius else "rustc-default")
         try:
             build = subprocess.run(cmd)
@@ -235,3 +237,4 @@ def main(argv=None):
     except OSError as exc:
         log(exc)
         return 2
+

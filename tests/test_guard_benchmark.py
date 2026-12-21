@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from rattlec import cli
 from rattlec.lower import lower
 from tools.guard_benchmark import corpus, measure
 
@@ -38,6 +39,23 @@ class GuardBenchmark(unittest.TestCase):
                     path.write_text(case.source)
                     unit = lower(path, strict=True).units[Path("main.rs")]
                     self.assertEqual(unit.count(f"rattlec: {case.group} failed at line 2"), 1)
+
+    def test_rustc_intermediates_are_private_per_invocation(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("rattlec.cli.subprocess.run") as run:
+            source = Path(tmp) / "example.rt"
+            source.write_text(next(corpus()).source)
+            run.return_value.returncode = 1  # inspect the invocation without needing rustc
+            directories = []
+            for variant in ("first", "second"):
+                out = Path(tmp) / variant
+                args = cli.parser().parse_args(["build", str(source), "--out-dir", str(out)])
+                self.assertEqual(cli.preview(args, [], {}), 1)
+                command = run.call_args.args[0]
+                directory = Path(command[command.index("--out-dir") + 1])
+                self.assertEqual(directory.parent, out)
+                self.assertIn(f"--emit=link={directory}/artifact", command)
+                directories.append(directory)
+            self.assertNotEqual(*directories)
 
     def test_errors_never_count_as_detections(self):
         good, bad = list(corpus())[:2]
