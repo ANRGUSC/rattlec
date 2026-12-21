@@ -58,10 +58,10 @@ def compare(rows, stdout):
             if line != f"{row['id']} {row['expected']}"]
 
 
-def execute(cmd, cwd, timeout):
+def execute(cmd, cwd, timeout, *, require_quiet=False):
     proc = subprocess.run(cmd, cwd=cwd, timeout=timeout, capture_output=True,
                           text=True, stdin=subprocess.DEVNULL)
-    if proc.returncode or (timeout == 30 and proc.stderr):
+    if proc.returncode or (require_quiet and proc.stderr):
         raise RuntimeError(f"exit {proc.returncode}: {proc.stderr[-1600:]}")
     return proc.stdout
 
@@ -75,7 +75,7 @@ def check(toolchain, src, work, mode):
                "--out-dir", work / "build", "-o", exe]
         cwd = Path.cwd()
     execute(cmd, cwd, 120)
-    return execute([exe], work, 30)
+    return execute([exe], work, 30, require_quiet=True)
 
 
 def main():
@@ -84,18 +84,24 @@ def main():
     p.add_argument("--count", type=int, default=10000)
     p.add_argument("--batch", type=int, default=200)
     p.add_argument("--out", type=Path, default=Path("target/batched"))
+    p.add_argument("--case", type=int, help="isolate a zero-based case ID for replay")
     args = p.parse_args()
     if min(args.batch, args.count) < 1:
         p.error("count and batch must be positive")
+    if args.case is not None and not 0 <= args.case < args.count:
+        p.error("case ID must be in [0, count)")
     toolchain = _toolchain(None, None)
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     rows = list(sample(args.seed, args.count))
+    if args.case is not None:
+        rows = [rows[args.case]]
     (out / "cases.json").write_text(json.dumps(rows, indent=2))
-    report = dict(pin=PIN, seed=args.seed, requested=args.count, batch=args.batch,
+    report = dict(pin=PIN, seed=args.seed, requested=len(rows), corpus_size=args.count, batch=args.batch,
                   contexts=Counter(r["context"] for r in rows), matched=0, batches=[])
-    for start in range(0, args.count, args.batch):
-        group = rows[start:start + args.batch]
+    for offset in range(0, len(rows), args.batch):
+        group = rows[offset:offset + args.batch]
+        start = group[0]["id"]
         code = source(group)
         result = dict(start=start, count=len(group), sha256=sha256(code.encode()).hexdigest())
         failed = set()
@@ -120,11 +126,11 @@ def main():
         report["batches"].append(result)
         (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         print(start, result["matched"], "matched of", len(group), flush=True)
-        if start == 0 and any("error" in result[m] for m in ("unproved", "preview")):
+        if offset == 0 and any("error" in result[m] for m in ("unproved", "preview")):
             print(result)
             raise SystemExit("First batch failed. Aborting before further builds.")
-    print(report["matched"], "matched of", args.count, report["contexts"])
-    if report["matched"] != args.count:
+    print(report["matched"], "matched of", len(rows), report["contexts"])
+    if report["matched"] != len(rows):
         raise SystemExit("Differential campaign failed")
 
 
