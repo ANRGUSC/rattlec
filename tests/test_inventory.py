@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from tools.inventory import groups, inventory, invoke
+from tools.inventory import compare_frozen, groups, inventory, invoke
 from tools.inventory import classify, outcome, summary
 
 
@@ -73,3 +73,12 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(len(output["stderr"]), 400)
         self.assertTrue(output["has_stderr"])
         self.assertEqual(run("import time; time.sleep(10)", 0.05), {"timeout": True})
+
+    def test_frozen_denominator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory) / "before.tsv"
+            baseline.write_text("path\tstatus\na\tmatch\nb\tpreview_rejection\nc\tofficial_rejection\n")
+            rows = [dict(kind="entry", path=path, status="match") for path in ("b", "c", "d")]
+            self.assertEqual(compare_frozen(rows, baseline),
+                             dict(eligible=2, matching=1, match_pct=50, lost=["a"],
+                                  gained=["b"], missing=["a"], added=["d"]))

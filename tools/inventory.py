@@ -1,5 +1,6 @@
 """Inventory the pinned Rattle tests. Run --measure only on a disposable VM."""
 import argparse
+import csv
 from collections import Counter
 import hashlib
 import json
@@ -78,7 +79,7 @@ def measure(root, compiler, src, work):
         out = work / mode
         out.mkdir()
         if mode == "official":
-            cmd, cwd, exe = _plan(root, compiler, src, None, "sample", True, out, False)
+            cmd, cwd, exe = _plan(root, compiler, src, None, "rattle_preview", True, out, False)
         else:
             exe = out / "program"
             cmd = [sys.executable, "-m", "rattlec", "build", src, "--out-dir",
@@ -131,6 +132,20 @@ def groups(rows):
     return {name: summary(files) for name, files in sorted(buckets.items())}
 
 
+def compare_frozen(rows, table):
+    with table.open() as source:
+        previous = {r["path"]: r["status"] for r in csv.DictReader(source, delimiter="\t")}
+    current = {r["path"]: r.get("status", "unmeasured") for r in rows if r["kind"] == "entry"}
+    frozen = {path for path, status in previous.items() if not status.startswith("official_")}
+    before = {path for path in frozen if previous[path] == "match"}
+    now = {path for path in frozen if current.get(path) == "match"}
+    return dict(eligible=len(frozen), matching=len(now),
+                match_pct=round(100 * len(now) / len(frozen), 2) if frozen else None,
+                lost=sorted(before - now), gained=sorted(now - before),
+                missing=sorted(previous.keys() - current.keys()),
+                added=sorted(current.keys() - previous.keys()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Upstream rattle/ workspace")
@@ -143,7 +158,12 @@ def main():
 
     def save():
         stats = summary(rows)
-        args.out.write_text(json.dumps(dict(pin=PIN, summary=stats, groups=groups(rows), files=rows), indent=2) + "\n")
+        report = dict(pin=PIN, summary=stats, groups=groups(rows), files=rows)
+        if not stats["statuses"].get("unmeasured"):
+            baseline = Path(__file__).resolve().parents[1] / "docs/inventory-7304518.tsv"
+            report["frozen"] = compare_frozen(rows, baseline)
+            print("frozen", json.dumps(report["frozen"]), flush=True)
+        args.out.write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(stats), flush=True)
     save()
     if args.measure:

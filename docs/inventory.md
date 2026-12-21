@@ -91,3 +91,10 @@ and `tests/dialect` (26). Reaching 95% on this fixed eligible set requires
 440 matches, an increase of 173. Keep all 463 in the historical denominator
 even if a later run encounters additional upstream failures.
 
+
+Subsequent runs use the same crate name (`rattle_preview`) on both sides.
+The original scan used `sample` upstream, a potential confound for the
+`type_names` case. The JSON `frozen` field reports the score against the
+original 463 eligible paths, keeping missing paths in the denominator
+and identifying any gained or lost matches. Live percentages remain
+available separately under `summary`.
