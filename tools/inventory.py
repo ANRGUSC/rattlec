@@ -48,20 +48,25 @@ def inventory(root):
 
 
 def invoke(command, cwd, seconds):
-    with subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          stdin=subprocess.DEVNULL, start_new_session=True) as p:
-        try:
-            stdout, stderr = p.communicate(timeout=seconds)
-        except subprocess.TimeoutExpired:
+    # Programs can print indefinitely. Stream to files rather than accumulating
+    # their full output in the Python process.
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        with subprocess.Popen(command, cwd=cwd, stdout=stdout, stderr=stderr,
+                              stdin=subprocess.DEVNULL, start_new_session=True) as p:
             try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            p.wait()
-            return {"timeout": True}
-    return dict(exit=p.returncode, stdout=hashlib.sha256(stdout).hexdigest(),
-                stderr=stderr.decode(errors="replace")[:400],
-                has_stderr=bool(stderr))
+                p.wait(timeout=seconds)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                p.wait()
+                return {"timeout": True}
+        stdout.seek(0)
+        stderr.seek(0)
+        excerpt = stderr.read(400)
+        return dict(exit=p.returncode, stdout=hashlib.file_digest(stdout, "sha256").hexdigest(),
+                    stderr=excerpt.decode(errors="replace"), has_stderr=bool(excerpt))
 
 
 def measure(root, compiler, src, work):
@@ -114,6 +119,15 @@ def summary(rows):
                 if entries and not statuses["unmeasured"] else None)
 
 
+def groups(rows):
+    buckets = {}
+    for row in rows:
+        parts = row["path"].split("/")
+        bucket = "/".join(parts[:2]) if parts[0] in {"tests", "library"} else parts[0]
+        buckets.setdefault(bucket, []).append(row)
+    return {name: summary(files) for name, files in sorted(buckets.items())}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Upstream rattle/ workspace")
@@ -126,7 +140,7 @@ def main():
 
     def save():
         stats = summary(rows)
-        args.out.write_text(json.dumps(dict(pin=PIN, summary=stats, files=rows), indent=2) + "\n")
+        args.out.write_text(json.dumps(dict(pin=PIN, summary=stats, groups=groups(rows), files=rows), indent=2) + "\n")
         print(json.dumps(stats), flush=True)
     save()
     if args.measure:

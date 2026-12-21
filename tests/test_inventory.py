@@ -1,4 +1,10 @@
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
+from tools.inventory import groups, inventory, invoke
 from tools.inventory import classify, outcome, summary
 
 
@@ -31,3 +37,31 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(result["all_entries_pct"], 25)
         self.assertEqual(result["match_pct"], 50)
         self.assertIsNone(summary([dict(kind="entry")])["match_pct"])
+
+    def test_git_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            def git(*args):
+                return subprocess.check_output(["git", "-C", root, *args]).decode().strip()
+            git("init", "-q")
+            for name in ["tests/programs/src/main.rt", "examples/main.rs", "library/x/src/lib.rt"]:
+                p = root / name
+                p.parent.mkdir(parents=True)
+                p.write_text("fn main() {}")
+            git("add", ".")
+            git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "pin")
+            (root / "examples/main.rt").write_text("untracked")
+            with self.assertRaises(ValueError):
+                inventory(root)
+            with patch("tools.inventory.PIN", git("rev-parse", "HEAD")):
+                rows = inventory(root)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(groups(rows)["tests/programs"]["entries"], 1)
+
+    def test_invoke(self):
+        def run(body, timeout=5):
+            return invoke([sys.executable, "-c", body], Path.cwd(), timeout)
+        output = run("import sys; print('x'*8192,file=sys.stderr)")
+        self.assertEqual(len(output["stderr"]), 400)
+        self.assertTrue(output["has_stderr"])
+        self.assertEqual(run("import time; time.sleep(10)", 0.05), {"timeout": True})
