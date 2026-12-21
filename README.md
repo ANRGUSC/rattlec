@@ -26,7 +26,7 @@ python3 -m unittest tests.test_graph_matrix.GraphMatrix.test_split_increment_can
 This test uses the built-in graph explorer with sequentially consistent atomics
 and arithmetic modulo four. For temporal properties and replay, try the
 [Stateright examples](docs/stateright.md). For explicit models you can also
-use the [Rattle frontend branch](https://github.com/ANRGUSC/stateright-frontends/tree/frontend/rattle/rattle)
+use the [experimental Rattle frontend in Stateright-frontends](https://github.com/ANRGUSC/stateright-frontends/tree/main/rattle)
 with the official unproved compiler alone.
 
 ## When should a team enable checks?
@@ -55,11 +55,12 @@ retain their own licenses and notices. See [provenance](docs/corpus.md).
 ## Compatibility and model checking
 
 The [upstream inventory](docs/inventory.md) found 620 entry points. The official
-compiler produced clean standalone runs for 463. With matching crate names,
-[268 of those 463 matched](https://github.com/ANRGUSC/rattlec/actions/runs/50843362011)
-(57.88%). The preview rejected 190, differed on three, timed out compiling one
+compiler produced clean standalone runs for 463. At the end of the first compatibility campaign, 293 of those 463 matched
+(63.28%). The preview rejected 164, differed on four, timed out compiling one
 and produced a signal or stderr on one. The 157 other candidates lack a clean
-reference run. These figures describe a pinned corpus and toolchain.
+reference run. These figures describe a pinned corpus and toolchain. The
+[second campaign](docs/campaign2.md) targets 440/463 without changing the
+historical denominator.
 
 | Experiment | Result on the individual campaign branches |
 | --- | --- |
