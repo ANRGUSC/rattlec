@@ -67,3 +67,50 @@ with Model("transfer.rt", params=[4], strict=True) as model:
 Each snapshot is an immutable tuple of signed 64-bit values plus a set of labels. Include all state affecting future behavior in the vector. Use deterministic callbacks and return all enabled actions in stable order. An empty vector of successors means a genuine dead end. Action and predicate names must be nonempty and free of control characters, commas and vertical bars. Reserve stdout for the worker's row transport.
 
 The default callback deadline is five seconds per request. Pass `callback_timeout` to `Model` to change it. Worker panics, failed runtime checks, malformed rows and transport overflows abort checking. Requests are limited to 4,095 ASCII bytes before the newline and replies to 8 MiB. Use explicit graph and product limits for large models. A cutoff never counts as verification. The `strict=True` option passes `--strict` to the preview compiler to reject proof-only obligations.
+
+## Which worker should I use?
+
+For an existing installation of Rattle and a trusted model, the upstream
+unproved compiler starts faster. Use the guarded worker while debugging
+contracts. The guarded worker is the default because it requires no separate
+Rattle installation. Neither worker proves its source correct.
+
+```python
+with Model("transfer.rt", params=[4], unproved=True) as model:
+    report = model.check(sr.invariant("conserved", lambda s: sum(s.values) == 4))
+```
+
+Set up [the upstream compiler and library interfaces](../docs/proof.md)
+before enabling this switch. The two backends use the same driver, transition
+source and Stateright-TL engine. The unproved compiler carries no memory safety
+guarantee. Use an isolated environment.
+
+[Measured on Linux](https://github.com/ANRGUSC/rattlec/actions/runs/50758858778/job/156632966973)
+· [Per-run results](../evidence/worker-comparison.json)
+
+| Model | Worker | Build and start | Check 13 queries | Replay 9 traces |
+| --- | --- | ---: | ---: | ---: |
+| 9 states, 13 edges | Unproved | 69.60 ms | 4.99 ms | 0.87 ms |
+| | Guarded | 161.60 ms | 5.05 ms | 0.90 ms |
+| 65 states, 97 edges | Unproved | 75.63 ms | 21.45 ms | 4.89 ms |
+| | Guarded | 158.31 ms | 22.49 ms | 5.37 ms |
+
+After excluding one pair for warmup, these are medians of five pairs at four
+packets and three at 32 packets. Each start includes Python CLI startup,
+compilation, worker launch and reading the initial state. Library setup is
+excluded. Each worker answers the same thirteen Terminal queries. All
+verdicts agreed at both sizes. Each run replayed all returned traces.
+Decreasing the state limit by one produced only inconclusive results.
+
+We next changed the delivery precondition from `i < n` to `i > n`. This
+intentionally contradicts the caller. The unproved worker returned exactly
+the same verdicts, including `safe Verified`. That invariant checks the
+state's numeric range. It says nothing about the legality of calling
+`deliver`. The guarded worker trapped on the first such call at state zero,
+so no verdict was issued. A model author could also check that assumption
+explicitly. This exercise demonstrates automatic enforcement of one class
+of contracts. It cannot estimate the frequency of these errors.
+
+To reproduce with the upstream frontend environment above and both toolchains
+installed, run `python3 -m bridge.compare`. The test overwrites
+`worker-comparison.json` in the working directory.

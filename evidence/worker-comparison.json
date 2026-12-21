@@ -1,0 +1,459 @@
+{
+  "valid": [
+    {
+      "unproved": {
+        "ready_ms": 85.81,
+        "check_ms": 5.13,
+        "replay_ms": 0.82,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      },
+      "preview": {
+        "ready_ms": 275.36,
+        "check_ms": 5.32,
+        "replay_ms": 0.96,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      }
+    },
+    {
+      "preview": {
+        "ready_ms": 169.01,
+        "check_ms": 4.98,
+        "replay_ms": 0.89,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      },
+      "unproved": {
+        "ready_ms": 71.22,
+        "check_ms": 5.3,
+        "replay_ms": 0.9,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      }
+    },
+    {
+      "unproved": {
+        "ready_ms": 71.57,
+        "check_ms": 5.13,
+        "replay_ms": 0.87,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      },
+      "preview": {
+        "ready_ms": 163.83,
+        "check_ms": 5.14,
+        "replay_ms": 0.9,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      }
+    },
+    {
+      "preview": {
+        "ready_ms": 160.24,
+        "check_ms": 5.13,
+        "replay_ms": 0.89,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      },
+      "unproved": {
+        "ready_ms": 69.6,
+        "check_ms": 4.9,
+        "replay_ms": 0.87,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      }
+    },
+    {
+      "unproved": {
+        "ready_ms": 68.37,
+        "check_ms": 4.8,
+        "replay_ms": 0.81,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      },
+      "preview": {
+        "ready_ms": 152.26,
+        "check_ms": 5.05,
+        "replay_ms": 0.91,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      }
+    },
+    {
+      "preview": {
+        "ready_ms": 161.6,
+        "check_ms": 5.0,
+        "replay_ms": 0.92,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      },
+      "unproved": {
+        "ready_ms": 66.54,
+        "check_ms": 4.99,
+        "replay_ms": 0.85,
+        "states": 9,
+        "edges": 13,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      }
+    },
+    {
+      "unproved": {
+        "ready_ms": 68.01,
+        "check_ms": 21.03,
+        "replay_ms": 4.82,
+        "states": 65,
+        "edges": 97,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      },
+      "preview": {
+        "ready_ms": 158.31,
+        "check_ms": 22.25,
+        "replay_ms": 5.36,
+        "states": 65,
+        "edges": 97,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      }
+    },
+    {
+      "preview": {
+        "ready_ms": 362.32,
+        "check_ms": 25.08,
+        "replay_ms": 5.83,
+        "states": 65,
+        "edges": 97,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      },
+      "unproved": {
+        "ready_ms": 75.63,
+        "check_ms": 21.95,
+        "replay_ms": 4.89,
+        "states": 65,
+        "edges": 97,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      }
+    },
+    {
+      "unproved": {
+        "ready_ms": 96.31,
+        "check_ms": 21.45,
+        "replay_ms": 5.14,
+        "states": 65,
+        "edges": 97,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      },
+      "preview": {
+        "ready_ms": 158.09,
+        "check_ms": 22.49,
+        "replay_ms": 5.37,
+        "states": 65,
+        "edges": 97,
+        "traces": 9,
+        "verdicts": {
+          "safe": "Verified",
+          "backoff": "Witness",
+          "lossless": "Violated",
+          "live": "Violated",
+          "weak": "Violated",
+          "strong": "Verified",
+          "response": "Violated",
+          "stable": "Violated",
+          "recurs": "Violated",
+          "first": "Violated",
+          "until": "Violated",
+          "operators": "Verified",
+          "recover": "Verified"
+        }
+      }
+    }
+  ],
+  "false_requires": {
+    "ready_ms": 65.87,
+    "check_ms": 4.82,
+    "replay_ms": 0.93,
+    "states": 9,
+    "edges": 13,
+    "traces": 9,
+    "verdicts": {
+      "safe": "Verified",
+      "backoff": "Witness",
+      "lossless": "Violated",
+      "live": "Violated",
+      "weak": "Violated",
+      "strong": "Verified",
+      "response": "Violated",
+      "stable": "Violated",
+      "recurs": "Violated",
+      "first": "Violated",
+      "until": "Violated",
+      "operators": "Verified",
+      "recover": "Verified"
+    }
+  }
+}
