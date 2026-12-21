@@ -73,6 +73,8 @@ def experimental_features(units):
                 features.add("pin_ergonomics")
             if word == "impl" and words[i+1:i+2] == ["!"]:
                 features.add("negative_impls")
+            if word == "thread_local" and words[max(0, i-2):i] == ["#", "["] and words[i+1:i+2] == ["]"]:
+                features.add("thread_local")
     return sorted(features)
 
 
