@@ -60,6 +60,18 @@ class Frontend:
             # .rt retains contract syntax even when its library dialect is Rust.
             self.record(i, name, raw)
             self.replace(i, end)
+        elif len(rest) >= 3 and rest[:3] == [":", ":", "skip"]:
+            self.record(i, "tool-skip", raw)
+            self.replace(i, end)
+        elif name == "cfg_attr" and rest[:1] == ["("]:
+            comma = left + 3
+            while comma < end and self.at(comma) != ",":
+                comma = self.pairs[comma] + 1 if self.at(comma) in ("(", "[", "{") else comma + 1
+            # Keep all other cfg_attr targets untouched.
+            target = [t.text for t in self.tokens[comma + 1:end-1]]
+            if len(target) == 4 and target[1:] == [":", ":", "skip"]:
+                self.record(i, "tool-skip", raw)
+                self.replace(i, end)
         elif not self.rust_file:
             if name in ("total", "partial", "never_panics", "unconfined") and not rest:
                 self.record(i, name, raw)
@@ -84,8 +96,10 @@ class Frontend:
         if kind == "ghost" and self.at(j + 1) in (":", "="):
             name, j = self.at(j), j + 2
         elif kind == "for":
-            if j >= len(self.tokens) or self.tokens[j].kind != "lifetime":
+            if j >= len(self.tokens) or self.tokens[j].kind not in ("lifetime", "literal"):
                 return None
+            if self.tokens[j].kind == "literal":
+                kind = "assembly"
             name, j = self.at(j), j + 1
         elif kind in CLAUSES:
             if self.at(j) == "*":
@@ -122,7 +136,7 @@ class Frontend:
         pos, end = first - 1, first
         while pos >= 0:
             token = self.at(pos)
-            if token == "where":
+            if token == "where" and pos not in self.edits:
                 end = pos
             if token == "fn" and self.tokens[pos + 1].kind == "ident":
                 name = self.at(pos + 1)
@@ -206,6 +220,101 @@ class Frontend:
         self.replace(i, j - 1)
         return j
 
+    def erase_level_signature(self, i: int):
+        """Erase a function's leading universe parameters and pure level-only where bounds.
+
+        Only a contiguous leading list of level declarations is handled here.
+        Generic types mentioning levels need a separate type-level erasure pass.
+        """
+        left = i + 2
+        if self.at(left) != "<" or self.at(left + 1) != "level":
+            return
+        levels = []
+        j = left + 1
+        while self.at(j) == "level" and self.at(j + 1).isidentifier():
+            levels.append(self.at(j + 1))
+            j += 2
+            if self.at(j) != ",":
+                break
+            j += 1
+        if self.at(j) != ">" or self.at(j + 1) != "(":
+            return
+        k = self.pairs[j + 1] + 1
+        # Only erase simple universe constraints. Anything else remains for
+        # Rust to diagnose; never eat native bounds or contract operands.
+        while k < len(self.tokens) and self.at(k) not in (
+                "where", "logic", "{", ";", *CLAUSES):
+            if self.at(k) in ("(", "["):
+                k = self.pairs[k] + 1
+            elif self.at(k) in levels:
+                return
+            else:
+                k += 1
+        begin = k
+        if self.at(k) == "where":
+            k += 1
+            while self.at(k) in levels and self.at(k+1) == ">" and self.at(k+2) == "=":
+                k += 3
+                if self.at(k) not in levels and (
+                        k >= len(self.tokens) or self.tokens[k].kind != "number"):
+                    return
+                k += 1
+                if self.at(k) != ",":
+                    return
+                k += 1
+        if self.at(k) == "logic" and self.at(k + 1) in levels:
+            k += 2
+        elif begin != k:
+            return
+        if self.at(k) not in ("{", ";", *CLAUSES):
+            return
+        self.record(left, "level", ", ".join(levels), "proof-only",
+                    reason="preview erases universe binders")
+        self.replace(left, j)
+        if begin != k:
+            self.replace(begin, k - 1)
+
+    def erase_generated_drop(self, i: int) -> int | None:
+        """A Rattle declaration-only Drop impl requests structural drop.
+
+        Rust already drops fields structurally. Erase only the exact generated
+        declaration, not a user's custom destructor or any other impl member.
+        """
+        j = i + 1
+        depth = 0
+        trait = None
+        while j < len(self.tokens):
+            t = self.at(j)
+            if t == "{" and depth == 0:
+                break
+            if t == "<":
+                depth += 1
+            elif t == ">" and self.at(j - 1) != "-":
+                depth -= 1
+            elif t == "for" and depth == 0:
+                trait = self.at(j - 1)
+            if t in ("(", "[", "{"):
+                j = self.pairs[j] + 1
+            elif t == ";":
+                return None
+            else:
+                j += 1
+        if trait != "Drop" or self.at(j) != "{":
+            return None
+        end = self.pairs[j]
+        if [self.at(k) for k in range(j + 1, end)] != ["fn", "drop", "(", "&", "mut", "self", ")", ";"]:
+            return None
+        # Do not erase a qualified/custom trait or an unsafe/negative impl.
+        k = j - 1
+        while k > i and self.at(k) != "for":
+            k -= 1
+        if self.at(k - 2) in (":", "!") or self.at(i - 1) == "unsafe":
+            return None
+        self.record(i, "drop", "structural destructor", "proof-only",
+                    reason="preview uses Rust's implicit structural drop")
+        self.replace(i, end)
+        return end + 1
+
     def scan(self):
         i = 0
         while i < len(self.tokens):
@@ -214,6 +323,17 @@ class Frontend:
                 i = self.attribute(i)
                 continue
             if self.rust_file:
+                i += 1
+                continue
+            if t == "fn":
+                self.erase_level_signature(i)
+            if t == "impl" and (end := self.erase_generated_drop(i)) is not None:
+                i = end
+                continue
+            if t == "asm" and self.at(i + 1) == "fn":
+                self.record(i, "assembly", "asm fn", "proof-only",
+                            reason="preview executes its reference Rust body, not machine code")
+                self.replace(i, i)
                 i += 1
                 continue
             if (t == "prove" and self.at(i + 1) == "!" and i + 2 < len(self.tokens)
@@ -226,7 +346,14 @@ class Frontend:
                 # Leave macro token trees to Rust. Their contents are not signatures.
                 left = i + 2 if self.at(i - 1) == "macro_rules" else i + 1
                 if self.at(left) in ("(", "{", "["):
-                    i = self.pairs[left] + 1
+                    end = self.pairs[left]
+                    for k in range(left + 1, end):
+                        if self.at(k) != "#":
+                            continue
+                        attr = k + 1 + (self.at(k + 1) == "!")
+                        if self.at(attr) == "[" and [self.at(attr + n) for n in (2,3,4)] == [":", ":", "skip"]:
+                            self.attribute(k)
+                    i = end + 1
                     continue
             if clause := self.clause(i):
                 i = self.erase_group(i, *clause)
