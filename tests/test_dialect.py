@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from rattlec.dialect import experimental_features, preferred_edition, reborrow_local_pins, rewrite_patterns
+from rattlec.dialect import brace_macro_const_args, experimental_features, preferred_edition, reborrow_local_pins, rewrite_patterns
 
 
 class DialectTests(unittest.TestCase):
@@ -31,6 +31,13 @@ let text = "$p:pat |";
         self.assertEqual(preferred_edition({"root": 'fn r#gen() {}'}), "2024")
         self.assertEqual(experimental_features({"root": 'use core::simd::prelude::*;'}), ["portable_simd"])
         self.assertEqual(experimental_features({"root": 'fn main(){println!("core::simd")}'}), [])
+
+    def test_macro_const_fragments(self):
+        s = "macro_rules! m { ($n:expr, $t:ty) => { type X = Outer<Inner<$n>, Box<$t>>; } }"
+        r = brace_macro_const_args(s)
+        self.assertIn("Inner<{ $n }>", r)
+        self.assertIn("Box<$t>", r)
+        self.assertEqual(brace_macro_const_args(r), r)
 
     def test_local_reborrow_without_unsafe(self):
         s = "fn poll_twice<T>(mut item: T) { send(&pin mut item); send(&pin mut item); }"
