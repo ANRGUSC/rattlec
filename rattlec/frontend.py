@@ -26,6 +26,9 @@ class Frontend:
         self.rust_file = filename.endswith(".rs")
         self.tokens = tokenize(source, filename, rattle=not self.rust_file)
         self.pairs = matching(self.tokens, filename)
+        self.rust_dialect = self.rust_file or any(
+            [t.text for t in self.tokens[k:k+8]] == ["#", "!", "[", "dialect", "(", "Rust", ")", "]"]
+            for k, token in enumerate(self.tokens) if token.text == "#")
         self.records: list[dict] = []
         self.sites: dict[int, Site] = {}
         self.edits: dict[int, tuple[int, str]] = {}
@@ -302,7 +305,13 @@ class Frontend:
         if trait != "Drop" or self.at(j) != "{":
             return None
         end = self.pairs[j]
-        if [self.at(k) for k in range(j + 1, end)] != ["fn", "drop", "(", "&", "mut", "self", ")", ";"]:
+        first = j + 1
+        while self.at(first) == "#" and self.at(first + 1) == "[":
+            right = self.pairs[first + 1]
+            if right != first + 3 or self.at(first + 2) not in ("total", "partial", "never_panics"):
+                return None
+            first = right + 1
+        if [self.at(k) for k in range(first, end)] != ["fn", "drop", "(", "&", "mut", "self", ")", ";"]:
             return None
         # Do not erase a qualified/custom trait or an unsafe/negative impl.
         k = j - 1
@@ -315,16 +324,138 @@ class Frontend:
         self.replace(i, end)
         return end + 1
 
+    def erase_dyn_drop(self, i: int):
+        """Rust always drops a trait object's erased concrete value.
+
+        Rattle's extra affine Drop bound is not a second dispatch interface.
+        """
+        depth = 0
+        j = i + 1
+        while j < len(self.tokens):
+            t = self.at(j)
+            if depth == 0 and t in (">", ",", ")", "]", "}", ";", "=", "{"):
+                break
+            if t == "<":
+                depth += 1
+            elif t == ">" and self.at(j - 1) != "-":
+                depth -= 1
+            elif t in ("(", "["):
+                j = self.pairs[j] + 1
+                continue
+            if depth == 0 and t == "+" and self.at(j + 1) == "Drop" and self.at(j + 2) != ":":
+                self.record(j + 1, "drop", "dyn Drop", "proof-only",
+                            reason="Rust trait objects have implicit structural drop")
+                self.replace(j, j + 1)
+            j += 1
+
+    def erase_binder_docs(self, i: int):
+        """Binder attributes are not part of Rattle's derived item token tree."""
+        j = i + 2
+        while j < len(self.tokens):
+            if self.at(j) == "#" and self.at(j + 1) == "[":
+                end = self.pairs[j + 1]
+                if self.at(j + 2) == "doc":
+                    self.record(j, "binder-doc", self.source[self.tokens[j].start:self.tokens[end].end])
+                    self.replace(j, end)
+                j = end + 1
+                continue
+            if self.tokens[j].kind != "lifetime":
+                break
+            j += 1
+            if self.at(j) != ",":
+                break
+            j += 1
+
+    def lower_slice_deref(self):
+        """Translate directly imported DerefSlice to Rust's Deref<Target=[Elem]>.
+
+        This pass handles a single standard trait, not custom deref coercions.
+        It leaves unsupported forms to native type checking.
+        """
+        imported = False
+        for i in range(len(self.tokens) - 5):
+            if self.at(i) != "use" or self.at(i+1) not in ("std", "core"):
+                continue
+            if [self.at(k) for k in range(i+2, i+7)] != [":", ":", "ops", ":", ":"]:
+                continue
+            j = i + 7
+            if self.at(j) == "DerefSlice" and self.at(j+1) == ";":
+                imported = True
+            elif self.at(j) == "{":
+                rest = [self.at(k) for k in range(j+1, self.pairs[j])]
+                if "DerefSlice" in rest and "Deref" not in rest and "as" not in rest:
+                    imported = True
+        if not imported or any(self.at(i) in ("struct", "trait", "type") and self.at(i+1) == "DerefSlice"
+                               for i in range(len(self.tokens))):
+            return
+        for i, token in enumerate(self.tokens):
+            if token.text != "DerefSlice":
+                continue
+            if self.at(i+1) == "<" and self.at(i+2) == "Elem" and self.at(i+3) == "=":
+                j = i + 4
+                depth = 0
+                while j < len(self.tokens):
+                    if depth == 0 and self.at(j) in (">", ","):
+                        break
+                    if self.at(j) == "<":
+                        depth += 1
+                    elif self.at(j) == ">" and self.at(j-1) != "-":
+                        depth -= 1
+                    elif self.at(j) in ("(", "[", "{"):
+                        j = self.pairs[j]
+                    j += 1
+                if self.at(j) != ">" or j <= i+4:
+                    continue
+                value = self.source[self.tokens[i+4].start:self.tokens[j-1].end]
+                self.replace(i, j, "Deref<Target = [" + value + "]>")
+                self.record(i, "deref-slice", "Deref<Target=[Elem]>")
+                continue
+            if self.at(i+1) == "for":
+                j = i + 2
+                while j < len(self.tokens) and self.at(j) not in ("{", ";"):
+                    if self.at(j) in ("(", "["):
+                        j = self.pairs[j]
+                    j += 1
+                if self.at(j) != "{":
+                    continue
+                end = self.pairs[j]
+                k = j + 1
+                while k < end:
+                    if [self.at(k+n) for n in range(3)] == ["type", "Elem", "="]:
+                        a = k + 3
+                        b = a
+                        while b < end and self.at(b) != ";":
+                            if self.at(b) in ("(", "[", "{"):
+                                b = self.pairs[b]
+                            b += 1
+                        if b < end and b > a:
+                            value = self.source[self.tokens[a].start:self.tokens[b-1].end]
+                            self.replace(k, b, "type Target = [" + value + "];")
+                        break
+                    if self.at(k) in ("{", "(", "["):
+                        k = self.pairs[k]
+                    k += 1
+            self.replace(i, i, "Deref")
+            self.record(i, "deref-slice", "Deref")
+
     def scan(self):
+        self.lower_slice_deref()
         i = 0
         while i < len(self.tokens):
             t = self.at(i)
+            if t == "for" and self.at(i + 1) == "<":
+                self.erase_binder_docs(i)
+            if i in self.edits:
+                i = self.edits[i][0] + 1
+                continue
             if t == "#":
                 i = self.attribute(i)
                 continue
             if self.rust_file:
                 i += 1
                 continue
+            if t == "dyn" and not self.rust_dialect:
+                self.erase_dyn_drop(i)
             if t == "fn":
                 self.erase_level_signature(i)
             if t == "impl" and (end := self.erase_generated_drop(i)) is not None:
