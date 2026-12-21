@@ -2,8 +2,8 @@ name: Upstream inventory
 on:
   workflow_dispatch:
   push:
-    branches: [campaign/coverage, main]
-    paths: ['rattlec/lower.py', 'tools/inventory.py', 'tests/test_inventory.py', '.github/workflows/inventory.yml']
+    branches: [campaign/coverage, campaign/integration, main]
+    paths: ['rattlec/**', 'tools/inventory.py', 'tests/test_inventory.py', '.github/workflows/inventory.yml']
 permissions:
   contents: read
 jobs:
