@@ -78,10 +78,12 @@ def _request(proc, timeout, state=None):
 
 
 @contextmanager
-def Model(source, *, params=(), callback_timeout=5.0, strict=False):
+def Model(source, *, params=(), callback_timeout=5.0, strict=False, unproved=False):
     """Compile once and yield an upstream sr.Model. Use check and replay inside the context."""
     import stateright as sr
 
+    if strict and unproved:
+        raise ValueError("strict checks require the guarded compiler")
     params = tuple(params)
     if callback_timeout <= 0:
         raise ValueError("callback_timeout must be positive")
@@ -93,6 +95,8 @@ def Model(source, *, params=(), callback_timeout=5.0, strict=False):
         binary = work / "worker"
         cmd = [sys.executable, "-m", "rattlec", "build", str(entry),
                "--out-dir", str(work / "build"), "-o", str(binary)]
+        if unproved:
+            cmd.append("--unproved")
         if strict:
             cmd.append("--strict")
         subprocess.run(cmd, check=True)
