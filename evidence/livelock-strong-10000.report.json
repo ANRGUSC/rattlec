@@ -1,0 +1,135 @@
+{
+  "abstraction": "AtomicU32 SeqCst. Values and additions modulo N. One shared operation per step.",
+  "bounds": {
+    "modulus": 4,
+    "state_limit": 10000
+  },
+  "cycle": [
+    {
+      "action": "fetch_add_B",
+      "edge": 3,
+      "from": 1,
+      "line": 21,
+      "source": "V=0, DONE_A=0 | A@1 {'seen': 0} | B@0 {}",
+      "target": "V=1, DONE_A=0 | A@1 {'seen': 0} | B@0 {}",
+      "thread": "B",
+      "to": 4
+    },
+    {
+      "action": "retry_A",
+      "edge": 8,
+      "from": 4,
+      "line": 12,
+      "source": "V=1, DONE_A=0 | A@1 {'seen': 0} | B@0 {}",
+      "target": "V=1, DONE_A=0 | A@0 {'seen': 0} | B@0 {}",
+      "thread": "A",
+      "to": 9
+    },
+    {
+      "action": "fetch_add_B",
+      "edge": 18,
+      "from": 9,
+      "line": 21,
+      "source": "V=1, DONE_A=0 | A@0 {'seen': 0} | B@0 {}",
+      "target": "V=2, DONE_A=0 | A@0 {'seen': 0} | B@0 {}",
+      "thread": "B",
+      "to": 17
+    },
+    {
+      "action": "fetch_add_B",
+      "edge": 33,
+      "from": 17,
+      "line": 21,
+      "source": "V=2, DONE_A=0 | A@0 {'seen': 0} | B@0 {}",
+      "target": "V=3, DONE_A=0 | A@0 {'seen': 0} | B@0 {}",
+      "thread": "B",
+      "to": 28
+    },
+    {
+      "action": "fetch_add_B",
+      "edge": 53,
+      "from": 28,
+      "line": 21,
+      "source": "V=3, DONE_A=0 | A@0 {'seen': 0} | B@0 {}",
+      "target": "V=0, DONE_A=0 | A@0 {'seen': 0} | B@0 {}",
+      "thread": "B",
+      "to": 41
+    },
+    {
+      "action": "load_A",
+      "edge": 75,
+      "from": 41,
+      "line": 11,
+      "source": "V=0, DONE_A=0 | A@0 {'seen': 0} | B@0 {}",
+      "target": "V=0, DONE_A=0 | A@1 {'seen': 0} | B@0 {}",
+      "thread": "A",
+      "to": 1
+    }
+  ],
+  "fair": "strong",
+  "goal": "done_A",
+  "initial": 0,
+  "mode": "Terminal",
+  "prefix": [
+    {
+      "action": "load_A",
+      "edge": 0,
+      "from": 0,
+      "line": 11,
+      "source": "V=0, DONE_A=0 | A@0 {} | B@0 {}",
+      "target": "V=0, DONE_A=0 | A@1 {'seen': 0} | B@0 {}",
+      "thread": "A",
+      "to": 1
+    }
+  ],
+  "replayed": true,
+  "request": null,
+  "source": "examples/livelock.rt",
+  "stats": {
+    "depth": 9,
+    "edges": 128,
+    "logical_bytes": 9152,
+    "states": 72
+  },
+  "strong_actions": [],
+  "threads": [
+    "A",
+    "B"
+  ],
+  "trace": {
+    "cycle": [
+      [
+        1,
+        1
+      ],
+      [
+        4,
+        0
+      ],
+      [
+        9,
+        1
+      ],
+      [
+        17,
+        1
+      ],
+      [
+        28,
+        1
+      ],
+      [
+        41,
+        0
+      ]
+    ],
+    "prefix": [
+      [
+        0,
+        0
+      ]
+    ],
+    "start": 0
+  },
+  "verdict": "Violated"
+}

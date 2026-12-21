@@ -1,0 +1,25 @@
+{
+  "abstraction": "AtomicU32 SeqCst. Values and additions modulo N. One shared operation per step.",
+  "bounds": {
+    "modulus": 4,
+    "state_limit": 10000
+  },
+  "fair": "strong",
+  "goal": "done_A",
+  "initial": 0,
+  "mode": "Terminal",
+  "request": null,
+  "source": "examples/bounded.rt",
+  "stats": {
+    "depth": 6,
+    "edges": 58,
+    "logical_bytes": 4560,
+    "states": 40
+  },
+  "strong_actions": [],
+  "threads": [
+    "A",
+    "B"
+  ],
+  "verdict": "Verified"
+}

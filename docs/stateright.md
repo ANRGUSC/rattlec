@@ -1,0 +1,74 @@
+# Rattle and Stateright
+
+Run the checked [explicit model adapter](../bridge/README.md) to write custom transitions
+in Rattle. For the two atomic programs from the design, the compiler can also
+derive the finite transition system from the source.
+
+## Check the examples
+
+From the checkout root, with Python 3.11+, Rust 1.90+ and Cargo installed, run
+
+```sh
+cargo build --locked --manifest-path model-checker/Cargo.toml
+python3 -m tools.check_demos
+```
+
+This builds each source as a native preview for type and borrow checking.
+It never runs the two endless programs. The extractor processes the same
+source bytes through the Rattle eraser, lowers the supported statements to
+per-worker instructions, then enumerates all interleavings by breadth-first
+search. It writes graphs and replayable reports in `target/demos/`.
+The checker tests each reported violation for fairness and formula failure and
+replays the lasso a second time from the saved file.
+
+[Observed results](https://github.com/ANRGUSC/rattlec/actions/runs/50757048285/job/156627068808)
+use **modulus 4**, at most 10,000 states, Terminal completion, and one fairness
+class per worker. Edge counts below precede terminal completion.
+
+| Source and goal | Assumptions | States / edges | Result |
+| --- | --- | --- | --- |
+| [Spinlock](../examples/starvation.rt), every request by W gets a grant | Weak or strong scheduling | 36 / 60 | [Violated](../evidence/starvation-strong-10000.report.json) |
+| Same | Strong scheduling and strong fairness of successful acquisition by W | 36 / 60 | [Verified](../evidence/starvation-strong-acquisition-10000.report.json) |
+| [CAS retry](../examples/livelock.rt), A eventually returns | Strong scheduling | 72 / 128 | [Violated](../evidence/livelock-strong-10000.report.json) |
+| [Three competing increments](../examples/bounded.rt), A eventually returns | Strong scheduling | 40 / 54 | [Verified](../evidence/bounded-strong-10000.report.json) |
+| CAS retry with state limit 2 | Search interrupted | 2 / 1 | Inconclusive |
+
+The waiter in the spinlock cycle takes a failed CAS step while the lock is
+held. Both threads run. The waiter misses each opportunity to acquire the
+free lock. A cycle that never ran the waiter would violate scheduling fairness.
+
+For the retry loop, A loads zero. B increments the counter. A retries after
+a failed CAS. Three more increments by B restore zero modulo four, then A
+loads it again. The cycle includes both workers and no successful update by A.
+
+## Extract a different bound
+
+```sh
+python3 -m rattlec.extract examples/starvation.rt --names L W --modulus 8 -o target/lock.json
+model-checker/target/debug/rattlec-check target/lock.json --response req_W grant_W --fair strong
+```
+
+See [checker options](../model-checker/README.md) for exit codes and replay.
+To reproduce the direct checks through `stateright/1`, also follow
+[the frontend setup](../bridge/README.md), then run `python3 -m bridge.extracted`.
+This compares two routes to the same Stateright-TL engine. It does not validate
+the extraction against machine code.
+
+## Scope
+
+The extractor handles two workers in one scoped join, static SeqCst AtomicU32
+operations, worker-local loads, additions, CAS branches, simple helper calls,
+loops and bounded repetitions. A thread step is one shared operation, including
+a failed CAS. Each worker X has propositions `req_X` at a CAS, `grant_X` on
+the step just after CAS success, and `done_X` on return. `acquire_X` labels a
+successful CAS. None of these names infer which variable represents a lock.
+Use them when the corresponding worker has a single relevant CAS site.
+
+All integer values and additions in the model are reduced modulo N. This
+changes the data domain, including the behavior of overflow. The bounded
+verdict cannot establish an unbounded property, a Rattle proof, or equivalence
+to a program on hardware. An incomplete enumeration has no conclusive verdict.
+The extractor rejects unsupported synchronization and executable contracts.
+It operates on a restricted source representation, independently of rustc's
+textual MIR. The explicit frontend supports richer application-defined state
+and executable guards.

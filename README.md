@@ -1,5 +1,7 @@
 # rattlec
 
+**Stateright branch** · [Check a Rattle model](bridge/README.md) · [Extract the atomic examples and replay counterexamples](docs/stateright.md)
+
 A development compiler for a subset of [Rattle](https://github.com/anthropics/rattle).
 Build a native preview, catch a bad precondition at the call, and run the
 official proof build on the original crate in parallel. **Only the official
