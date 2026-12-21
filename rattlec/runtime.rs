@@ -207,6 +207,64 @@ pub mod __rattlec_std {
             fn deref_mut(&mut self) -> &mut T { &mut self.0 }
         }
 
+        #[derive(Debug)]
+        pub struct RwLock<T, L = Unleveled>(::std::sync::RwLock<T>, PhantomData<L>);
+
+        #[derive(Debug, Clone, Copy)]
+        pub enum TryLockError { WouldBlock }
+
+        impl ::std::fmt::Display for TryLockError {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                f.write_str("lock acquisition would block")
+            }
+        }
+        impl ::std::error::Error for TryLockError {}
+
+        fn try_guard<G>(res: ::std::sync::TryLockResult<G>) -> Result<G, TryLockError> {
+            match res {
+                Ok(guard) => Ok(guard),
+                Err(::std::sync::TryLockError::WouldBlock) => Err(TryLockError::WouldBlock),
+                Err(::std::sync::TryLockError::Poisoned(_)) => panic!("poisoned rwlock"),
+            }
+        }
+
+        impl<T> RwLock<T> {
+            pub const fn new(value: T) -> Self {
+                Self(::std::sync::RwLock::new(value), PhantomData)
+            }
+            pub fn try_read(&self) -> Result<RwLockReadGuard<'_, T>, TryLockError> {
+                try_guard(self.0.try_read())
+            }
+            pub fn try_write(&self) -> Result<RwLockWriteGuard<'_, T>, TryLockError> {
+                try_guard(self.0.try_write())
+            }
+        }
+
+        impl<T> RwLock<T, Leveled> {
+            pub const fn with_level(value: T) -> Self {
+                Self(::std::sync::RwLock::new(value), PhantomData)
+            }
+        }
+
+        impl<T, L> RwLock<T, L> {
+            pub fn read(&self) -> RwLockReadGuard<'_, T> {
+                self.0.read().expect("poisoned rwlock")
+            }
+            pub fn write(&self) -> RwLockWriteGuard<'_, T> {
+                self.0.write().expect("poisoned rwlock")
+            }
+            pub fn get_mut(&mut self) -> &mut T { self.0.get_mut().expect("poisoned rwlock") }
+            pub fn into_inner(self) -> T { self.0.into_inner().expect("poisoned rwlock") }
+        }
+
+        impl<T: Default> Default for RwLock<T> {
+            fn default() -> Self { Self::new(T::default()) }
+        }
+
+        impl<T> From<T> for RwLock<T> {
+            fn from(value: T) -> Self { Self::new(value) }
+        }
+
         pub mod atomic {
             use ::std::sync::atomic as host;
             pub use host::Ordering;

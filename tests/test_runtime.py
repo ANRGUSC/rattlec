@@ -181,3 +181,40 @@ fn main() {
 }
 ''', rust_dialect=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_concurrent_readers_block_writer_and_reuse_barrier(self):
+        result = self.compile('''
+use std::sync::{Barrier, RwLock, TryLockError};
+use std::thread;
+fn main() {
+    let mut data = RwLock::new(7);
+    *data.get_mut() += 1;
+    let gate = Barrier::new(5);
+    thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                let read = data.read();
+                gate.wait();
+                assert_eq!(*read, 8);
+                gate.wait();
+                drop(read);
+            });
+        }
+        gate.wait();
+        assert_eq!(*data.try_read().unwrap(), 8);
+        assert!(matches!(data.try_write(), Err(TryLockError::WouldBlock)));
+        gate.wait();
+    });
+    *data.try_write().unwrap() += 1;
+    let writer = data.write();
+    thread::join(|| {
+        assert!(matches!(data.try_read(), Err(TryLockError::WouldBlock)));
+    }, || {});
+    drop(writer);
+    assert_eq!(data.into_inner(), 9);
+    let leveled = RwLock::with_level(12);
+    *leveled.write() += 3;
+    assert_eq!(*leveled.read(), 15);
+}
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
