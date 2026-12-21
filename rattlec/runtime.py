@@ -63,6 +63,9 @@ def adapt(source: str, is_root: bool = True, *, rust_dialect: bool = False,
     nan_import = any(words[i:i+4] in (
         ["num", ":", ":", "MaybeNan"], ["num", ":", ":", "{"])
         for i in range(len(words) - 3)) and "MaybeNan" in words
+    custom_queries = "LooseEquivalent" in words and any(
+        words[i:i+7] == ["lang", ":", ":", "rust", ":", ":", "collections"]
+        for i in range(len(words) - 6))
     for i, t in enumerate(tokens):
         if t.start < cursor:
             continue
@@ -116,6 +119,10 @@ def adapt(source: str, is_root: bool = True, *, rust_dialect: bool = False,
             if words[i + 3:i + 7] == ["os", ":", ":", "linux"]:
                 chunks.extend((source[cursor:tokens[first].start], "crate::__rattlec_linux::linux"))
                 cursor = tokens[i + 6].end
+                continue
+            if custom_queries and name == "collections":
+                chunks.extend((source[cursor:tokens[first].start], "crate::__rattlec_std::lang::rust"))
+                cursor = t.end
                 continue
             if rust_dialect and name not in ("lang", "io", "fs", "vec", "alloc", "num", "clone", "string", "hash"):
                 continue
