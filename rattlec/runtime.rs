@@ -5,6 +5,98 @@ pub mod __rattlec_std {
 
     pub mod lang {
         pub mod rust {
+            // A custom by-value lookup may not borrow the stored key itself as
+            // std's HashMap requires. Match the hash and the supplied equivalence
+            // predicate without manufacturing a reference or relying on Eq laws.
+            pub mod collections {
+                pub use ::std::collections::*;
+                use ::std::{borrow::Borrow, hash::{Hash, BuildHasher, RandomState}, ops::{Deref, DerefMut}};
+                type Host<K,V,S> = ::std::collections::HashMap<K,V,S>;
+                pub trait LooseEquivalent<K> {
+                    fn equivalent(&self, key: &K) -> bool;
+                }
+                impl<K, Q: Eq + ?Sized> LooseEquivalent<K> for &Q where K: Borrow<Q> {
+                    fn equivalent(&self, key: &K) -> bool { *self == key.borrow() }
+                }
+
+                #[derive(Clone, Debug)]
+                pub struct HashMap<K,V,S = RandomState>(Host<K,V,S>);
+                impl<K,V> HashMap<K,V> {
+                    pub fn new() -> Self { Self(Host::new()) }
+                    pub fn with_capacity(capacity: usize) -> Self { Self(Host::with_capacity(capacity)) }
+                }
+                impl<K,V,S> HashMap<K,V,S> {
+                    pub fn with_hasher(hasher: S) -> Self { Self(Host::with_hasher(hasher)) }
+                    pub fn into_native(self) -> Host<K,V,S> { self.0 }
+                    pub fn from_native(map: Host<K,V,S>) -> Self { Self(map) }
+                }
+                impl<K: Eq + Hash,V,S: BuildHasher> HashMap<K,V,S> {
+                    pub fn with_capacity_and_hasher(capacity: usize, hasher: S) -> Self {
+                        Self(Host::with_capacity_and_hasher(capacity, hasher))
+                    }
+                    pub fn get<Q: Hash + LooseEquivalent<K>>(&self, query: Q) -> Option<&V> {
+                        self.get_key_value(query).map(|(_, value)| value)
+                    }
+                    pub fn get_key_value<Q: Hash + LooseEquivalent<K>>(&self, query: Q) -> Option<(&K,&V)> {
+                        let hash = self.0.hasher().hash_one(&query);
+                        self.0.iter().find(|(key,_)| self.0.hasher().hash_one(*key) == hash && query.equivalent(key))
+                    }
+                    pub fn contains_key<Q: Hash + LooseEquivalent<K>>(&self, query: Q) -> bool { self.get(query).is_some() }
+                }
+                impl<K: Eq + Hash,V,S: BuildHasher + Clone> HashMap<K,V,S> {
+                    pub fn get_mut<Q: Hash + LooseEquivalent<K>>(&mut self, query: Q) -> Option<&mut V> {
+                        let seed = self.0.hasher().clone();
+                        let hash = seed.hash_one(&query);
+                        self.0.iter_mut().find_map(|(key, value)| {
+                            (seed.hash_one(key) == hash && query.equivalent(key)).then_some(value)
+                        })
+                    }
+                    pub fn remove<Q: Hash + LooseEquivalent<K>>(&mut self, query: Q) -> Option<V> {
+                        self.remove_entry(query).map(|(_, value)| value)
+                    }
+                    pub fn remove_entry<Q: Hash + LooseEquivalent<K>>(&mut self, query: Q) -> Option<(K,V)> {
+                        let seed = self.0.hasher().clone();
+                        let hash = seed.hash_one(&query);
+                        self.0.extract_if(|key,_| seed.hash_one(key) == hash && query.equivalent(key)).next()
+                    }
+                }
+                impl<K,V,S> Deref for HashMap<K,V,S> {
+                    type Target = Host<K,V,S>;
+                    fn deref(&self) -> &Self::Target { &self.0 }
+                }
+                impl<K,V,S> DerefMut for HashMap<K,V,S> {
+                    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.0 }
+                }
+                impl<K: Eq + Hash,V, const N: usize> From<[(K,V);N]> for HashMap<K,V> {
+                    fn from(values: [(K,V);N]) -> Self { Self(Host::from(values)) }
+                }
+                impl<K: Eq + Hash,V,S: BuildHasher + Default> FromIterator<(K,V)> for HashMap<K,V,S> {
+                    fn from_iter<I: IntoIterator<Item=(K,V)>>(values: I) -> Self { Self(values.into_iter().collect()) }
+                }
+                impl<K,V,S> IntoIterator for HashMap<K,V,S> {
+                    type Item = (K,V);
+                    type IntoIter = ::std::collections::hash_map::IntoIter<K,V>;
+                    fn into_iter(self) -> Self::IntoIter { self.0.into_iter() }
+                }
+                impl<'a,K,V,S> IntoIterator for &'a HashMap<K,V,S> {
+                    type Item = (&'a K,&'a V);
+                    type IntoIter = ::std::collections::hash_map::Iter<'a,K,V>;
+                    fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+                }
+                impl<'a,K,V,S> IntoIterator for &'a mut HashMap<K,V,S> {
+                    type Item = (&'a K,&'a mut V);
+                    type IntoIter = ::std::collections::hash_map::IterMut<'a,K,V>;
+                    fn into_iter(self) -> Self::IntoIter { self.0.iter_mut() }
+                }
+                impl<K,V,S: Default> Default for HashMap<K,V,S> {
+                    fn default() -> Self { Self(Host::default()) }
+                }
+                impl<K: Eq + Hash,V: PartialEq,S: BuildHasher> PartialEq for HashMap<K,V,S> {
+                    fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
+                }
+                impl<K: Eq + Hash,V: Eq,S: BuildHasher> Eq for HashMap<K,V,S> {}
+            }
+
             pub mod native {
                 pub use crate::__rattlec_std::{sync, thread};
                 pub use ::std::borrow::Borrow;
@@ -800,9 +892,32 @@ pub mod __rattlec_std {
     pub mod thread {
         pub use ::std::thread::*;
 
-        fn builder(bytes: usize) -> Builder {
-            let b = Builder::new();
+        fn builder(bytes: usize) -> ::std::thread::Builder {
+            let b = ::std::thread::Builder::new();
             if bytes == 0 { b } else { b.stack_size(bytes) }
+        }
+
+        /// As in Rattle, a refusal is returned rather than panicking, and the
+        /// returned handle joins directly to T. Thread names are proof-neutral
+        /// in the Rattle API; its Builder::name is explicitly ignored.
+        #[derive(Default)]
+        pub struct Builder { stack_size: usize }
+        impl Builder {
+            pub fn new() -> Self { Self::default() }
+            pub fn name(self, _name: String) -> Self { self }
+            pub fn stack_size(self, stack_size: usize) -> Self { Self { stack_size } }
+            pub fn spawn<T: Send + 'static, F: FnOnce() -> T + Send + 'static>(self, work: F)
+                -> ::std::io::Result<JoinHandle<T>>
+            {
+                builder(self.stack_size).spawn(work).map(JoinHandle)
+                    .map_err(|_| ::std::io::Error::from_raw_os_error(11))
+            }
+            pub fn spawn_scoped<'scope, 'env, T, F>(self, scope: &Scope<'scope, 'env>, work: F)
+                -> ::std::io::Result<ScopedJoinHandle<'scope, T>>
+            where F: FnOnce() -> T + Send + 'scope, T: Send + 'scope {
+                builder(self.stack_size).spawn_scoped(scope.0, work).map(ScopedJoinHandle)
+                    .map_err(|_| ::std::io::Error::from_raw_os_error(11))
+            }
         }
 
         pub fn join<A: Send, B, F: FnOnce() -> A + Send, G: FnOnce() -> B>(

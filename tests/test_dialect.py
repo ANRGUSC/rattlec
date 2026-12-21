@@ -31,6 +31,7 @@ let text = "$p:pat |";
         self.assertEqual(preferred_edition({"root": 'fn r#gen() {}'}), "2024")
         self.assertEqual(experimental_features({"root": 'use core::simd::prelude::*;'}), ["portable_simd"])
         self.assertEqual(experimental_features({"root": 'fn main(){println!("core::simd")}'}), [])
+        self.assertEqual(experimental_features({"root": "#[thread_local] static X: u8 = 0;"}), ["thread_local"])
 
     def test_macro_const_fragments(self):
         s = "macro_rules! m { ($n:expr, $t:ty) => { type X = Outer<Inner<$n>, Box<$t>>; } }"

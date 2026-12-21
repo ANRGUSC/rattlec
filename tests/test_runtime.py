@@ -284,6 +284,45 @@ fn main() {
 """)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_custom_hash_queries(self):
+        result = self.compile("""
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::lang::rust::collections::LooseEquivalent;
+struct Key(u8);
+impl Hash for Key {
+    fn hash<H: Hasher>(&self, state: &mut H) { self.0.hash(state); }
+}
+impl LooseEquivalent<u8> for Key {
+    fn equivalent(&self, key: &u8) -> bool { self.0 == *key }
+}
+fn main() {
+    let mut map = HashMap::from([(2, 10), (3, 20)]);
+    assert_eq!(map.get(Key(3)), Some(&20));
+    assert_eq!(map.get(Key(4)), None);
+    *map.get_mut(Key(2)).unwrap() += 1;
+    assert_eq!(map.remove(Key(2)), Some(11));
+    assert!(!map.contains_key(Key(2)));
+    assert_eq!(map.into_native().get(&3), Some(&20));
+}
+""", rust_dialect=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_fallible_thread_builder(self):
+        result = self.compile("""
+use std::thread::{self, Builder};
+fn main() {
+    let child = Builder::new().stack_size(1 << 20).spawn(|| 42).unwrap();
+    assert_eq!(child.join(), 42);
+    let mut local = 0;
+    thread::scope(|scope| {
+        Builder::new().spawn_scoped(scope, || local = 7).unwrap().join();
+    });
+    assert_eq!(local, 7);
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_threads_and_exit(self):
         result = self.compile('''
 use std::thread;

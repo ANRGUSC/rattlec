@@ -15,8 +15,8 @@ on:
         type: number
         default: 0
   push:
-    branches: [campaign/coverage, campaign/integration, "campaign2/**", main]
-    paths: ['rattlec/**', 'tools/inventory.py', 'tests/test_inventory.py', '.github/workflows/inventory.yml']
+    branches: [campaign/coverage, campaign/integration, campaign2/integration, main]
+    paths: ['rattlec/**', 'tools/inventory.py', 'tests/test_inventory.py', 'tests/test_dialect.py', '.github/workflows/inventory.yml']
 permissions:
   contents: read
 jobs:
