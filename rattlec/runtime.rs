@@ -68,6 +68,10 @@ pub mod __rattlec_std {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct Errno(pub u16);
 
+        impl From<Errno> for Error {
+            fn from(error: Errno) -> Error { Error::from_raw_os_error(i32::from(error.0)) }
+        }
+
         fn errno(error: Error) -> Errno {
             // EIO when the host library has no Linux errno to forward.
             Errno(error.raw_os_error().and_then(|n| u16::try_from(n).ok()).unwrap_or(5))
@@ -135,6 +139,10 @@ pub mod __rattlec_std {
             pub fn end(self) {}
         }
 
+        impl Write for StdoutSession {
+            fn write(&mut self, bytes: &[u8]) -> Result<usize> { StdoutSession::write(self, bytes) }
+            fn flush(&mut self) -> Result<()> { stdout().lock().flush() }
+        }
         pub struct StdinSession(());
         pub fn stdin_session() -> StdinSession { StdinSession(()) }
         impl StdinSession {
@@ -143,6 +151,238 @@ pub mod __rattlec_std {
                 stdin().lock().read(dst)
             }
             pub fn end(self) {}
+        }
+        impl Read for StdinSession {
+            fn read(&mut self, bytes: &mut [u8]) -> Result<usize> { StdinSession::read(self, bytes) }
+        }
+    }
+
+    // File operations run on the host filesystem, not on a proof-level IO log.
+    pub mod fs {
+        pub use ::std::fs::*;
+        use ::std::{io::{self, Read, Write, Seek, SeekFrom}, path::Path};
+        use ::std::os::unix::{fs::{FileExt, OpenOptionsExt}, io::{AsFd, AsRawFd, BorrowedFd, RawFd}};
+
+        #[derive(Debug)]
+        pub struct File {
+            host: ::std::fs::File,
+            // A safe host directory iterator is retained across directory reads.
+            entries: Option<DirectoryEntries>,
+        }
+
+        #[derive(Debug)]
+        struct DirectoryEntries {
+            directory: ::std::fs::ReadDir,
+            dots: u8,
+            pending: Option<(Vec<u8>, u64, u8)>,
+        }
+
+        impl File {
+            fn from_host(host: ::std::fs::File) -> Self { Self { host, entries: None } }
+            pub fn open<P: AsRef<Path>>(path: P) -> io::Result<Self> {
+                ::std::fs::File::open(path).map(Self::from_host)
+            }
+            pub fn create<P: AsRef<Path>>(path: P) -> io::Result<Self> {
+                ::std::fs::File::create(path).map(Self::from_host)
+            }
+            pub fn create_new<P: AsRef<Path>>(path: P) -> io::Result<Self> {
+                OpenOptions::new().read(true).write(true).create_new(true).open(path)
+            }
+            pub fn options() -> OpenOptions { OpenOptions::new() }
+            pub fn metadata(&self) -> io::Result<Metadata> { self.host.metadata() }
+            pub fn metadata_of<P: AsRef<Path>>(path: P) -> io::Result<Metadata> { metadata(path) }
+            pub fn create_dir<P: AsRef<Path>>(path: P) -> io::Result<()> { create_dir(path) }
+            pub fn remove_dir<P: AsRef<Path>>(path: P) -> io::Result<()> { remove_dir(path) }
+            pub fn remove<P: AsRef<Path>>(path: P) -> io::Result<()> { remove_file(path) }
+            pub fn rename<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> io::Result<()> { rename(from, to) }
+            pub fn sync_all(&self) -> io::Result<()> { self.host.sync_all() }
+            pub fn sync_data(&self) -> io::Result<()> { self.host.sync_data() }
+            pub fn set_len(&self, size: u64) -> io::Result<()> { self.host.set_len(size) }
+            pub fn try_clone(&self) -> io::Result<File> { self.host.try_clone().map(Self::from_host) }
+            // Safe std's owned File closes on drop but does not expose close(2)
+            // errors. The preview cannot report those rare errors.
+            pub fn close(self) -> io::Result<usize> { drop(self); Ok(0) }
+        }
+
+        impl AsFd for File { fn as_fd(&self) -> BorrowedFd<'_> { self.host.as_fd() } }
+        impl AsRawFd for File { fn as_raw_fd(&self) -> RawFd { self.host.as_raw_fd() } }
+        impl Read for File {
+            fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> { self.host.read(bytes) }
+            fn read_vectored(&mut self, bytes: &mut [io::IoSliceMut<'_>]) -> io::Result<usize> { self.host.read_vectored(bytes) }
+        }
+        impl Write for File {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { self.host.write(bytes) }
+            fn write_vectored(&mut self, bytes: &[io::IoSlice<'_>]) -> io::Result<usize> { self.host.write_vectored(bytes) }
+            fn flush(&mut self) -> io::Result<()> { self.host.flush() }
+        }
+        impl Seek for File {
+            fn seek(&mut self, position: SeekFrom) -> io::Result<u64> { self.host.seek(position) }
+        }
+        impl FileExt for File {
+            fn read_at(&self, bytes: &mut [u8], offset: u64) -> io::Result<usize> {
+                self.host.read_at(bytes, offset)
+            }
+            fn write_at(&self, bytes: &[u8], offset: u64) -> io::Result<usize> {
+                self.host.write_at(bytes, offset)
+            }
+        }
+
+        #[derive(Clone, Debug)]
+        pub struct OpenOptions {
+            host: ::std::fs::OpenOptions,
+            flags: i32,
+        }
+        impl OpenOptions {
+            pub fn new() -> Self { Self { host: ::std::fs::OpenOptions::new(), flags: 0 } }
+            pub fn read(&mut self, value: bool) -> &mut Self { self.host.read(value); self }
+            pub fn write(&mut self, value: bool) -> &mut Self { self.host.write(value); self }
+            pub fn append(&mut self, value: bool) -> &mut Self { self.host.append(value); self }
+            pub fn truncate(&mut self, value: bool) -> &mut Self { self.host.truncate(value); self }
+            pub fn create(&mut self, value: bool) -> &mut Self { self.host.create(value); self }
+            pub fn create_new(&mut self, value: bool) -> &mut Self { self.host.create_new(value); self }
+            pub fn open<P: AsRef<Path>>(&self, path: P) -> io::Result<File> {
+                // Rattle's file model explicitly excludes asynchronous
+                // signals and direct I/O, even if the kernel accepts them.
+                if self.flags & (0o20000 | 0o40000) != 0 {
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput,
+                        "asynchronous signals and direct access aren't supported"));
+                }
+                self.host.open(path).map(File::from_host)
+            }
+        }
+        impl OpenOptionsExt for OpenOptions {
+            fn mode(&mut self, mode: u32) -> &mut Self { self.host.mode(mode); self }
+            fn custom_flags(&mut self, flags: i32) -> &mut Self {
+                self.host.custom_flags(flags); self.flags = flags; self
+            }
+        }
+
+        pub mod logged {
+            use super::{File, Metadata, DirectoryEntries};
+            use ::std::{io::{self, Read, Write, Seek, SeekFrom}, os::unix::{ffi::OsStrExt, fs::{FileExt, DirEntryExt, MetadataExt, FileTypeExt}, io::AsRawFd}};
+
+            pub trait Logged {
+                fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize>;
+                fn write(&mut self, bytes: &[u8]) -> io::Result<usize>;
+                fn metadata(&mut self) -> io::Result<Metadata>;
+                fn sync_all(&mut self) -> io::Result<()>;
+                fn sync_data(&mut self) -> io::Result<()>;
+                fn set_len(&mut self, size: usize) -> io::Result<()>;
+                fn seek_to(&mut self, offset: usize) -> io::Result<usize>;
+                fn seek_to_end(&mut self) -> io::Result<usize>;
+                fn position(&mut self) -> io::Result<usize>;
+                fn read_at(&mut self, bytes: &mut [u8], offset: usize) -> io::Result<usize>;
+                fn write_at(&mut self, bytes: &[u8], offset: usize) -> io::Result<usize>;
+                fn read_entries(&mut self, buffer: &mut [u8]) -> io::Result<usize>;
+            }
+
+            impl Logged for File {
+                fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> { Read::read(self, bytes) }
+                fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { Write::write(self, bytes) }
+                fn metadata(&mut self) -> io::Result<Metadata> { File::metadata(self) }
+                fn sync_all(&mut self) -> io::Result<()> { File::sync_all(self) }
+                fn sync_data(&mut self) -> io::Result<()> { File::sync_data(self) }
+                fn set_len(&mut self, size: usize) -> io::Result<()> { self.host.set_len(size as u64) }
+                fn seek_to(&mut self, offset: usize) -> io::Result<usize> {
+                    self.host.seek(SeekFrom::Start(offset as u64)).map(|n| n as usize)
+                }
+                fn seek_to_end(&mut self) -> io::Result<usize> {
+                    self.host.seek(SeekFrom::End(0)).map(|n| n as usize)
+                }
+                fn position(&mut self) -> io::Result<usize> {
+                    self.host.stream_position().map(|n| n as usize)
+                }
+                fn read_at(&mut self, bytes: &mut [u8], offset: usize) -> io::Result<usize> {
+                    self.host.read_at(bytes, offset as u64)
+                }
+                fn write_at(&mut self, bytes: &[u8], offset: usize) -> io::Result<usize> {
+                    self.host.write_at(bytes, offset as u64)
+                }
+                fn read_entries(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                    // Linux's /proc path refers to the open directory, including
+                    // when it has been renamed. This uses a safe ReadDir rather
+                    // than accepting a raw descriptor from preview code.
+                    let path = format!("/proc/self/fd/{}", self.as_raw_fd());
+                    if self.entries.is_none() {
+                        self.entries = Some(DirectoryEntries {
+                            directory: ::std::fs::read_dir(&path)?, dots: 0, pending: None,
+                        });
+                    }
+                    let state = self.entries.as_mut().unwrap();
+                    let mut used = 0;
+                    loop {
+                        if state.pending.is_none() {
+                            let entry = if state.dots < 2 {
+                                let name = if state.dots == 0 { "." } else { ".." };
+                                let inode = ::std::fs::metadata(format!("{path}/{name}"))?.ino();
+                                state.dots += 1;
+                                (name.as_bytes().to_vec(), inode, 4)
+                            } else {
+                                let Some(entry) = state.directory.next() else { break };
+                                let entry = entry?;
+                                let kind = entry.file_type()?;
+                                let mode = if kind.is_dir() { 4 } else if kind.is_file() { 8 }
+                                    else if kind.is_symlink() { 10 } else if kind.is_fifo() { 1 }
+                                    else if kind.is_char_device() { 2 } else if kind.is_block_device() { 6 }
+                                    else if kind.is_socket() { 12 } else { 0 };
+                                (entry.file_name().as_bytes().to_vec(), entry.ino(), mode)
+                            };
+                            state.pending = Some(entry);
+                        }
+                        let (name, inode, kind) = state.pending.as_ref().unwrap();
+                        // Encode the actual name, inode and kind in linux_dirent64
+                        // layout, with synthetic offsets (not seekable cookies).
+                        let size = (20 + name.len() + 7) & !7;
+                        if size > buffer.len() - used {
+                            if used == 0 { return Err(io::Error::from_raw_os_error(22)); }
+                            break;
+                        }
+                        let record = &mut buffer[used..used + size];
+                        record.fill(0);
+                        record[..8].copy_from_slice(&inode.to_le_bytes());
+                        record[16..18].copy_from_slice(&(size as u16).to_le_bytes());
+                        record[18] = *kind;
+                        record[19..19 + name.len()].copy_from_slice(name);
+                        used += size;
+                        state.pending.take();
+                    }
+                    Ok(used)
+                }
+            }
+
+            pub struct Names<'a>(&'a [u8]);
+            impl<'a> Names<'a> {
+                pub fn new(entries: &'a [u8]) -> Self { Self(entries) }
+            }
+            impl<'a> Iterator for Names<'a> {
+                type Item = &'a [u8];
+                fn next(&mut self) -> Option<Self::Item> {
+                    let size = u16::from_le_bytes(self.0.get(16..18)?.try_into().ok()?) as usize;
+                    let bytes = self.0.get(19..size)?;
+                    let end = bytes.iter().position(|b| *b == 0)?;
+                    self.0 = self.0.get(size..)?;
+                    Some(&bytes[..end])
+                }
+            }
+
+            // Claim/permit checks are proof-only; these wrappers transport the
+            // real underlying stream, without promising log conformance.
+            pub struct Stream<P>(P);
+            impl<P> Stream<P> {
+                pub fn new(inner: P) -> Self { Self(inner) }
+                pub fn into_inner(self) -> P { self.0 }
+            }
+            pub type Reader = Stream<File>;
+            pub type Writer = Stream<File>;
+            pub type Scanner = Stream<crate::__rattlec_std::io::StdinSession>;
+            pub type Printer = Stream<crate::__rattlec_std::io::StdoutSession>;
+            impl<P: Read> Read for Stream<P> {
+                fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> { self.0.read(bytes) }
+            }
+            impl<P: Write> Write for Stream<P> {
+                fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { self.0.write(bytes) }
+                fn flush(&mut self) -> io::Result<()> { self.0.flush() }
+            }
         }
     }
 
