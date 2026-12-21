@@ -438,8 +438,48 @@ class Frontend:
             self.replace(i, i, "Deref")
             self.record(i, "deref-slice", "Deref")
 
+    def disambiguate_function_pointer_types(self):
+        # Rattle recognizes a unit-return function pointer type before a
+        # macro's => separator. Rust parses the = as a mistyped return arrow.
+        # Only touch local macro invocations that declare such a type fragment,
+        # never literal token-tree matchers or invocations of unknown macros.
+        macros = set()
+        definitions = []
+        for i in range(len(self.tokens)):
+            if self.at(i) != "macro_rules" or self.at(i+1) != "!" or self.at(i+3) not in ("{", "(", "["):
+                continue
+            end = self.pairs[i+3]
+            definitions.append((i, end))
+            matcher = i + 4
+            if self.at(matcher) not in ("(", "[", "{"):
+                continue
+            matcher_end = self.pairs[matcher]
+            body = matcher_end + 3
+            if [self.at(matcher_end+1), self.at(matcher_end+2)] != ["=", ">"] or self.at(body) not in ("(", "[", "{"):
+                continue
+            tail = self.pairs[body] + 1
+            if self.at(tail) == ";":
+                tail += 1
+            if tail != end:
+                continue
+            if any([self.at(j+k) for k in range(5)] == [":", "ty", "=", ">", "$"]
+                   for j in range(matcher+1, matcher_end-4)):
+                macros.add(self.at(i+2))
+        for i in range(len(self.tokens)):
+            if (self.at(i) not in macros or self.at(i+1) != "!"
+                    or self.at(i+2) not in ("{", "[", "(")
+                    or any(a <= i <= b for a,b in definitions)):
+                continue
+            for j in range(i+3, self.pairs[i+2]):
+                if self.at(j) != "fn" or self.at(j+1) != "(":
+                    continue
+                end = self.pairs[j+1]
+                if [self.at(end+1), self.at(end+2)] == ["=", ">"]:
+                    self.replace(end, end, ") -> ()")
+
     def scan(self):
         self.lower_slice_deref()
+        self.disambiguate_function_pointer_types()
         i = 0
         while i < len(self.tokens):
             t = self.at(i)
