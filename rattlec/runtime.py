@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .lexer import Token, tokenize
 
-_MODULES = frozenset(('sync', 'thread', 'marker', 'lang', 'slot', 'process', '{', '*'))
+_MODULES = frozenset(('sync', 'thread', 'marker', 'lang', 'slot', 'process', 'io', 'env', '{', '*'))
 
 
 @lru_cache(maxsize=1)
@@ -74,7 +74,7 @@ def adapt(source: str, is_root: bool = True, *, rust_dialect: bool = False,
             if first is None or i + 3 >= len(words):
                 continue
             name = words[i + 3]
-            if rust_dialect and name != "lang":
+            if rust_dialect and name not in ("lang", "io"):
                 continue
             if name not in _MODULES:
                 continue

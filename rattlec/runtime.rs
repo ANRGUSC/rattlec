@@ -33,6 +33,138 @@ pub mod __rattlec_std {
         impl<T: ?Sized> Affine for T {}
     }
 
+    // Safe host streams only. Never open, own or borrow a raw descriptor
+    // supplied by a preview program. Buffered Rust streams are not a syscall log.
+    pub mod io {
+        pub use ::std::io::*;
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct Errno(pub u16);
+
+        fn errno(error: Error) -> Errno {
+            // EIO when the host library has no Linux errno to forward.
+            Errno(error.raw_os_error().and_then(|n| u16::try_from(n).ok()).unwrap_or(5))
+        }
+
+        pub fn read(file: u32, buffer: &mut [u8]) -> ::std::result::Result<usize, Errno> {
+            if file != 0 { return Err(Errno(9)); }
+            if buffer.is_empty() { return Ok(0); }
+            stdin().lock().read(buffer).map_err(errno)
+        }
+
+        pub fn read_vectored(file: u32, buffers: &mut [IoSliceMut<'_>])
+            -> ::std::result::Result<usize, Errno>
+        {
+            if file != 0 { return Err(Errno(9)); }
+            if buffers.iter().take(1024).all(|s| s.is_empty()) { return Ok(0); }
+            let mut input = stdin().lock();
+            let available = input.fill_buf().map_err(errno)?;
+            let mut count = 0;
+            for slice in buffers.iter_mut().take(1024) {
+                let n = slice.len().min(available.len() - count);
+                slice[..n].copy_from_slice(&available[count..count + n]);
+                count += n;
+                if count == available.len() { break; }
+            }
+            input.consume(count);
+            Ok(count)
+        }
+
+        fn output<T>(file: u32, operation: impl FnOnce(&mut dyn Write) -> Result<T>) -> Result<T> {
+            match file {
+                1 => {
+                    let mut out = stdout().lock();
+                    let result = operation(&mut out)?;
+                    out.flush()?;
+                    Ok(result)
+                }
+                2 => operation(&mut stderr().lock()),
+                _ => Err(Error::from_raw_os_error(9)),
+            }
+        }
+
+        pub fn write(file: u32, bytes: &[u8]) -> ::std::result::Result<usize, Errno> {
+            output(file, |out| out.write(bytes)).map_err(errno)
+        }
+
+        pub fn write_vectored(file: u32, buffers: &[IoSlice<'_>])
+            -> ::std::result::Result<usize, Errno>
+        {
+            let used = &buffers[..buffers.len().min(1024)];
+            output(file, |out| out.write_vectored(used)).map_err(errno)
+        }
+
+        pub fn write_all(file: u32, bytes: &[u8]) -> Result<()> {
+            if bytes.is_empty() { return Ok(()); }
+            output(file, |out| out.write_all(bytes))
+        }
+
+        pub struct StdoutSession(());
+        pub fn stdout_session() -> StdoutSession { StdoutSession(()) }
+        impl StdoutSession {
+            pub fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+                output(1, |out| out.write(bytes))
+            }
+            pub fn end(self) {}
+        }
+
+        pub struct StdinSession(());
+        pub fn stdin_session() -> StdinSession { StdinSession(()) }
+        impl StdinSession {
+            pub fn read(&mut self, dst: &mut [u8]) -> Result<usize> {
+                if dst.is_empty() { return Ok(0); }
+                stdin().lock().read(dst)
+            }
+            pub fn end(self) {}
+        }
+    }
+
+    pub mod env {
+        pub use ::std::env::*;
+        use ::std::sync::OnceLock;
+
+        // On Linux, OsString's encoded bytes are the original argument bytes.
+        static ARGS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+        static VARS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+
+        pub struct Args(::std::slice::Iter<'static, Vec<u8>>);
+        pub fn args() -> Args {
+            Args(ARGS.get_or_init(|| args_os().map(|s| s.into_encoded_bytes()).collect()).iter())
+        }
+        impl Args {
+            pub fn next_bytes(&mut self) -> Option<&'static [u8]> {
+                self.0.next().map(Vec::as_slice)
+            }
+        }
+        impl Iterator for Args {
+            type Item = String;
+            fn next(&mut self) -> Option<String> {
+                self.next_bytes().map(|b| String::from_utf8(b.to_vec()).expect("non-UTF8 argument"))
+            }
+            fn size_hint(&self) -> (usize, Option<usize>) { self.0.size_hint() }
+        }
+        impl DoubleEndedIterator for Args {
+            fn next_back(&mut self) -> Option<String> {
+                self.0.next_back().map(|b| String::from_utf8(b.clone()).expect("non-UTF8 argument"))
+            }
+        }
+        impl ExactSizeIterator for Args {}
+        pub fn try_args() -> Result<::std::vec::IntoIter<String>, ::std::string::FromUtf8Error> {
+            let words: Result<Vec<_>, _> = args().0.map(|b| String::from_utf8(b.clone())).collect();
+            words.map(Vec::into_iter)
+        }
+        pub fn var_bytes(name: &[u8]) -> Option<&'static [u8]> {
+            if name.is_empty() { return None; }
+            let vars = VARS.get_or_init(|| vars_os().map(|(key, value)| {
+                let mut line = key.into_encoded_bytes();
+                line.push(b'=');
+                line.extend(value.into_encoded_bytes());
+                line
+            }).collect());
+            vars.iter().find_map(|line| line.strip_prefix(name)?.strip_prefix(b"="))
+        }
+    }
+
     pub mod process {
         pub use ::std::process::*;
 

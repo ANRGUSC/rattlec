@@ -40,3 +40,25 @@ class UpstreamRuntimeTests(unittest.TestCase):
         ]:
             with self.subTest(name=name):
                 self.check_program(name, [(code, b'', b'', [], {})])
+
+    def test_streams(self):
+        for name in ('ended.rt', 'transfers.rt'):
+            self.check_program(name, [(0, b'', b'\n', [], {})])
+        payloads = [b'', b'\x00\xff\n', bytes(range(256)) * 80]
+        for name in ('cat.rt', 'vectored.rt'):
+            self.check_program(name, [(0, data, data, [], {}) for data in payloads])
+        self.check_program('buffer_lists.rt', [
+            (4, b'', b'', [], {}),  # upstream empty-input verdict
+            (0, b'x' * 1025, b'', [], {}),
+        ])
+
+    def test_argument_and_environment_bytes(self):
+        self.check_program('echo.rt', [
+            (0, b'', b'', [], {}),
+            (0, b'', b'a\n\n\xff\n', [b'a', b'', b'\xff'], {}),
+        ])
+        self.check_program('variable.rt', [
+            (0, b'', b'', [], {'MODE': ''}),
+            (90, b'', b'', [], {'MODE': 'Zebra'}),
+            (255, b'', b'', [], {'MODE': b'\xff'}),
+        ])
