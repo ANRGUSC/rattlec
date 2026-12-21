@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from rattlec.dialect import experimental_features, preferred_edition, rewrite_patterns
+from rattlec.dialect import experimental_features, preferred_edition, reborrow_local_pins, rewrite_patterns
 
 
 class DialectTests(unittest.TestCase):
@@ -31,6 +31,17 @@ let text = "$p:pat |";
         self.assertEqual(preferred_edition({"root": 'fn r#gen() {}'}), "2024")
         self.assertEqual(experimental_features({"root": 'use core::simd::prelude::*;'}), ["portable_simd"])
         self.assertEqual(experimental_features({"root": 'fn main(){println!("core::simd")}'}), [])
+
+    def test_local_reborrow_without_unsafe(self):
+        s = "fn poll_twice<T>(mut item: T) { send(&pin mut item); send(&pin mut item); }"
+        result = reborrow_local_pins(s)
+        self.assertIn("let mut item = ::core::pin::pin!(item);", result)
+        self.assertEqual(result.count("item.as_mut()"), 2)
+        self.assertNotIn("unsafe", result)
+        borrowed = "fn f(mut x: &mut u8) { use_pin(&pin mut x); }"
+        self.assertEqual(reborrow_local_pins(borrowed), borrowed)
+        moved = "fn f(mut x: u8) { use_pin(&pin mut x); drop(x); }"
+        self.assertEqual(reborrow_local_pins(moved), moved)
 
     @unittest.skipUnless(shutil.which("rustc"), "Rust compiler required")
     def test_edition_and_compatibility_cli(self):

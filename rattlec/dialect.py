@@ -85,3 +85,81 @@ def needs_older_patterns(stderr):
             or b"cannot explicitly borrow or dereference within an implicitly-borrowing pattern" in stderr
             or b"binding modifiers may only be written when the default binding mode" in stderr
             or b"reference patterns may only be written when the default binding mode" in stderr)
+
+
+def reborrow_local_pins(source):
+    """Pin a mutable owned function parameter once when all its uses are
+    direct &pin mut reborrows. Rust's pin! macro keeps the value immovable
+    until destruction; no unchecked Pin construction or projection is needed.
+    Other cases are left to the backend and may be rejected.
+    """
+    tokens = tokenize(source)
+    words = [t.text for t in tokens]
+    pairs = matching(tokens)
+    edits = []
+    for i, word in enumerate(words):
+        if word != "fn" or i+2 >= len(words) or tokens[i+1].kind != "ident":
+            continue
+        j = i+2
+        if words[j] == "<":
+            depth = 1
+            j += 1
+            while j < len(words) and depth:
+                if words[j] == "<":
+                    depth += 1
+                elif words[j] == ">" and (j == 0 or words[j-1] != "-"):
+                    depth -= 1
+                j += 1
+        if j >= len(words) or words[j] != "(":
+            continue
+        end_params = pairs[j]
+        body = end_params+1
+        while body < len(words) and words[body] not in ("{", ";", "}"):
+            if words[body] in ("(", "["):
+                body = pairs[body]+1
+            else:
+                body += 1
+        if body >= len(words) or words[body] != "{" or words[body+1:body+3] == ["#", "!"]:
+            continue
+        end_body = pairs[body]
+        # Skip nested functions/closures and macro bodies: these could change
+        # the role of an apparently direct use.
+        if "fn" in words[body+1:end_body] or "|" in words[body+1:end_body]:
+            continue
+        starts = [j+1]
+        depth = 0
+        k = j+1
+        while k < end_params:
+            if words[k] in ("(", "[", "{"):
+                k = pairs[k]+1
+                continue
+            if words[k] == "<":
+                depth += 1
+            elif words[k] == ">" and k and words[k-1] != "-":
+                depth -= 1
+            elif words[k] == "," and not depth:
+                starts.append(k+1)
+            k += 1
+        for k in starts:
+            if k+3 >= end_params or words[k] != "mut" or tokens[k+1].kind != "ident" or words[k+2] != ":":
+                continue
+            name = words[k+1]
+            if name == "self":
+                continue
+            # Reject borrowed parameter types; this transform moves an owned
+            # value into pin! and deliberately does not pin a referenced value.
+            if words[k+3] == "&":
+                continue
+            occurrences = [n for n in range(body+1, end_body) if words[n] == name]
+            if not occurrences or not all(
+                words[n-3:n] == ["&", "pin", "mut"] and words[n+1] in (",", ")", ";", "}")
+                for n in occurrences
+            ):
+                continue
+            edits.append((tokens[body].end, tokens[body].end,
+                          f" let mut {name} = ::core::pin::pin!({name}); "))
+            for n in occurrences:
+                edits.append((tokens[n-3].start, tokens[n].end, f"{name}.as_mut()"))
+    for start, end, replacement in sorted(set(edits), reverse=True):
+        source = source[:start] + replacement + source[end:]
+    return source
