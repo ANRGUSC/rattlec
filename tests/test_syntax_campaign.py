@@ -140,6 +140,18 @@ fn head<T: DerefSlice<Elem = u8>>(x: &T) -> u8 { x[0] }"""
         self.assertNotIn("gone", rust)
         self.assertEqual(len(notes), 2)
 
+    def test_unit_return_function_pointer_before_macro_arrow(self):
+        source = """macro_rules! ranks {
+            ($($ty:ty => $rank:expr),*) => {
+                $(const _: Option<$ty> = None;)*
+            };
+        }
+        ranks!(fn() => 8);
+        unknown!(fn() => 8);"""
+        rust, _ = erase(source, "x.rt")
+        self.assertIn("ranks!(fn() -> () => 8)", rust)
+        self.assertIn("unknown!(fn() => 8)", rust)
+
     @unittest.skipUnless(shutil.which("rustc"), "native Rust compiler required")
     def test_nested_checked_casts_preserve_inner_failure(self):
         source = """fn main() -> u8 {
