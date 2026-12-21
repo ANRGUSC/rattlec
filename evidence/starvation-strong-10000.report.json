@@ -1,0 +1,234 @@
+{
+  "abstraction": "AtomicU32 SeqCst. Values and additions modulo N. One shared operation per step.",
+  "bounds": {
+    "modulus": 4,
+    "state_limit": 10000
+  },
+  "cycle": [
+    {
+      "action": "fetch_add_L",
+      "edge": 2,
+      "from": 1,
+      "line": 12,
+      "source": "LOCK=1, GRANTS_L=0 | L@1 {} | W@0 {}",
+      "target": "LOCK=1, GRANTS_L=1 | L@2 {} | W@0 {}",
+      "thread": "L",
+      "to": 3
+    },
+    {
+      "action": "retry_W",
+      "edge": 7,
+      "from": 3,
+      "line": 19,
+      "source": "LOCK=1, GRANTS_L=1 | L@2 {} | W@0 {}",
+      "target": "LOCK=1, GRANTS_L=1 | L@2 {} | W@0 {}",
+      "thread": "W",
+      "to": 3
+    },
+    {
+      "action": "store_L",
+      "edge": 6,
+      "from": 3,
+      "line": 13,
+      "source": "LOCK=1, GRANTS_L=1 | L@2 {} | W@0 {}",
+      "target": "LOCK=0, GRANTS_L=1 | L@0 {} | W@0 {}",
+      "thread": "L",
+      "to": 7
+    },
+    {
+      "action": "acquire_L",
+      "edge": 13,
+      "from": 7,
+      "line": 11,
+      "source": "LOCK=0, GRANTS_L=1 | L@0 {} | W@0 {}",
+      "target": "LOCK=1, GRANTS_L=1 | L@1 {} | W@0 {}",
+      "thread": "L",
+      "to": 9
+    },
+    {
+      "action": "fetch_add_L",
+      "edge": 16,
+      "from": 9,
+      "line": 12,
+      "source": "LOCK=1, GRANTS_L=1 | L@1 {} | W@0 {}",
+      "target": "LOCK=1, GRANTS_L=2 | L@2 {} | W@0 {}",
+      "thread": "L",
+      "to": 12
+    },
+    {
+      "action": "store_L",
+      "edge": 21,
+      "from": 12,
+      "line": 13,
+      "source": "LOCK=1, GRANTS_L=2 | L@2 {} | W@0 {}",
+      "target": "LOCK=0, GRANTS_L=2 | L@0 {} | W@0 {}",
+      "thread": "L",
+      "to": 16
+    },
+    {
+      "action": "acquire_L",
+      "edge": 28,
+      "from": 16,
+      "line": 11,
+      "source": "LOCK=0, GRANTS_L=2 | L@0 {} | W@0 {}",
+      "target": "LOCK=1, GRANTS_L=2 | L@1 {} | W@0 {}",
+      "thread": "L",
+      "to": 18
+    },
+    {
+      "action": "fetch_add_L",
+      "edge": 31,
+      "from": 18,
+      "line": 12,
+      "source": "LOCK=1, GRANTS_L=2 | L@1 {} | W@0 {}",
+      "target": "LOCK=1, GRANTS_L=3 | L@2 {} | W@0 {}",
+      "thread": "L",
+      "to": 21
+    },
+    {
+      "action": "store_L",
+      "edge": 36,
+      "from": 21,
+      "line": 13,
+      "source": "LOCK=1, GRANTS_L=3 | L@2 {} | W@0 {}",
+      "target": "LOCK=0, GRANTS_L=3 | L@0 {} | W@0 {}",
+      "thread": "L",
+      "to": 25
+    },
+    {
+      "action": "acquire_L",
+      "edge": 43,
+      "from": 25,
+      "line": 11,
+      "source": "LOCK=0, GRANTS_L=3 | L@0 {} | W@0 {}",
+      "target": "LOCK=1, GRANTS_L=3 | L@1 {} | W@0 {}",
+      "thread": "L",
+      "to": 27
+    },
+    {
+      "action": "fetch_add_L",
+      "edge": 46,
+      "from": 27,
+      "line": 12,
+      "source": "LOCK=1, GRANTS_L=3 | L@1 {} | W@0 {}",
+      "target": "LOCK=1, GRANTS_L=0 | L@2 {} | W@0 {}",
+      "thread": "L",
+      "to": 30
+    },
+    {
+      "action": "store_L",
+      "edge": 51,
+      "from": 30,
+      "line": 13,
+      "source": "LOCK=1, GRANTS_L=0 | L@2 {} | W@0 {}",
+      "target": "LOCK=0, GRANTS_L=0 | L@0 {} | W@0 {}",
+      "thread": "L",
+      "to": 0
+    },
+    {
+      "action": "acquire_L",
+      "edge": 0,
+      "from": 0,
+      "line": 11,
+      "source": "LOCK=0, GRANTS_L=0 | L@0 {} | W@0 {}",
+      "target": "LOCK=1, GRANTS_L=0 | L@1 {} | W@0 {}",
+      "thread": "L",
+      "to": 1
+    }
+  ],
+  "fair": "strong",
+  "goal": "grant_W",
+  "initial": 0,
+  "mode": "Terminal",
+  "prefix": [
+    {
+      "action": "acquire_L",
+      "edge": 0,
+      "from": 0,
+      "line": 11,
+      "source": "LOCK=0, GRANTS_L=0 | L@0 {} | W@0 {}",
+      "target": "LOCK=1, GRANTS_L=0 | L@1 {} | W@0 {}",
+      "thread": "L",
+      "to": 1
+    }
+  ],
+  "replayed": true,
+  "request": "req_W",
+  "request_reachable": true,
+  "source": "examples/starvation.rt",
+  "stats": {
+    "depth": 13,
+    "edges": 60,
+    "logical_bytes": 4416,
+    "states": 36
+  },
+  "strong_actions": [],
+  "threads": [
+    "L",
+    "W"
+  ],
+  "trace": {
+    "cycle": [
+      [
+        1,
+        0
+      ],
+      [
+        3,
+        1
+      ],
+      [
+        3,
+        0
+      ],
+      [
+        7,
+        0
+      ],
+      [
+        9,
+        0
+      ],
+      [
+        12,
+        0
+      ],
+      [
+        16,
+        0
+      ],
+      [
+        18,
+        0
+      ],
+      [
+        21,
+        0
+      ],
+      [
+        25,
+        0
+      ],
+      [
+        27,
+        0
+      ],
+      [
+        30,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "prefix": [
+      [
+        0,
+        0
+      ]
+    ],
+    "start": 0
+  },
+  "verdict": "Violated"
+}

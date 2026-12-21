@@ -1,11 +1,34 @@
 # rattlec
 
+**Research preview** · [Check a Rattle model](bridge/README.md) · [Extract the atomic examples and replay counterexamples](docs/stateright.md)
+
 A development compiler for a subset of [Rattle](https://github.com/anthropics/rattle).
 Build a native preview, catch a bad precondition at the call, and run the
 official proof build on the original crate in parallel. **Only the official
 executable can carry a Rattle verdict.** This project is independent of Anthropic.
 
-[Measured tradeoffs](docs/comparison.md) · [Stateright branch](https://github.com/ANRGUSC/rattlec/tree/stateright) · [Replay the fairness examples](https://github.com/ANRGUSC/rattlec/blob/stateright/docs/stateright.md)
+## When should a team enable checks?
+
+Use upstream `--unproved` for quick iteration. Enable the guarded preview in
+integration tests when two components disagree about their interface. In
+[paired runs](docs/comparison.md), the upstream executable returned 11 for
+an input required to be below 10. The preview stopped at the caller's
+mistake. When an implementation promised 8 and returned 7, the preview
+flagged the callee instead. Narrowing 300 to a byte produced 44 upstream
+and trapped in the preview. Imagine a packet length silently shrinking
+before it reaches a queue.
+
+These are synthetic cases. Guards only check supported expressions on paths
+you run. They cannot establish correctness or predict real defect rates.
+The [compatibility sample](docs/corpus.md) covers 33 positive programs,
+three negative files and 100 scalar functions. No language-wide coverage
+percentage has been established.
+
+## License
+
+Original rattlec code is [BSD-3-Clause](LICENSE). The bundled
+[upstream](fixtures/upstream/) and [embedded](fixtures/diverse/) samples
+retain their own licenses and notices. See [provenance](docs/corpus.md).
 
 ## First run
 

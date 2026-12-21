@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/oracle.yml', 'tools/compare.py']
+    paths: ['.github/workflows/oracle.yml', 'tools/compare.py', 'rattlec/**', 'bridge/**']
 permissions:
   contents: read
 jobs:
