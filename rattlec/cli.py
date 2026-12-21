@@ -70,6 +70,7 @@ def _report(path, data):
 
 def preview(a, rest, report):
     start = time.perf_counter()
+    report.setdefault("mode", "compatibility" if a.compatibility else "preview")
     out = a.out_dir
     src = out / ("compatibility-src" if a.compatibility else "src")
     if a.compatibility:
@@ -165,7 +166,7 @@ def preview(a, rest, report):
                 report["command"] = cmd
                 build = subprocess.run(cmd, env=env)
             elif diagnostic:
-                sys.stderr.buffer.write(diagnostic)
+                sys.stderr.write(diagnostic.decode(errors="replace"))
                 sys.stderr.flush()
         except FileNotFoundError:
             log(f"missing {compiler[0]}. Install Rust or specify --rustc")
