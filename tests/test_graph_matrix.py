@@ -20,6 +20,17 @@ class GraphMatrix(unittest.TestCase):
                 with self.subTest(pair=pair, modulus=modulus):
                     check(pair, modulus)
 
+    def test_split_increment_can_lose_both_concurrent_updates(self):
+        def terminal_counts(worker):
+            pair = (worker, "pair")
+            graph = explore(lower(source(pair).read_text()), modulus=4)
+            return {int(node["label"].split(",")[0].split("=")[1])
+                    for node in graph["states"]
+                    if set(node["props"]) == {"done_" + worker, "done_pair"}}
+
+        self.assertEqual(terminal_counts("split"), {1, 2, 3})
+        self.assertEqual(terminal_counts("ticket"), {3})
+
     def test_rejects_bad_graphs(self):
         pair = ("ticket", "reset")
         for mutation in (
