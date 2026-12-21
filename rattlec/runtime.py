@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .lexer import Token, tokenize
 
-_MODULES = frozenset(('sync', 'thread', 'marker', 'lang', 'slot', 'process', 'io', 'env', 'fs', '{', '*'))
+_MODULES = frozenset(('sync', 'thread', 'marker', 'lang', 'slot', 'process', 'io', 'env', 'fs', 'vec', 'alloc', 'num', '{', '*'))
 
 
 @lru_cache(maxsize=1)
@@ -16,7 +16,7 @@ def _runtime() -> str:
 
 def needs_runtime(source: str) -> bool:
     """Conservative, cheap crate-wide test. Accepts original or erased text."""
-    if any(name in source for name in ("Drop", "abort", "destroy_empty", "as_bytes")):
+    if any(name in source for name in ("Drop", "abort", "destroy_empty", "as_bytes", "zeroed")):
         return True
     if "std" not in source and "core" not in source:
         return False
@@ -51,7 +51,15 @@ def adapt(source: str, is_root: bool = True, *, rust_dialect: bool = False,
     cursor = depth = 0
     chunks: list[str] = []
     trailer = ""
+    # Rattle's MaybeNan is represented by the Rust float rather than a
+    # wrapper so ordinary literals/operators work. Rust cannot add a const
+    # constructor to a float alias. Replace that constructor with identity.
+    nan_import = any(words[i:i+4] in (
+        ["num", ":", ":", "MaybeNan"], ["num", ":", ":", "{"])
+        for i in range(len(words) - 3)) and "MaybeNan" in words
     for i, t in enumerate(tokens):
+        if t.start < cursor:
+            continue
         if t.text in ("(", "{", "["):
             depth += 1
         elif t.text in (")", "}", "]"):
@@ -69,12 +77,32 @@ def adapt(source: str, is_root: bool = True, *, rust_dialect: bool = False,
             # instead demands a user-written destructor, excluding e.g. u8.
             chunks.extend((source[cursor:t.start], "crate::__rattlec_std::marker::Affine"))
             cursor = t.end
+        elif nan_import and t.text == "MaybeNan" and words[i+1:i+3] == [":", ":"]:
+            after = i + 3
+            ty = ""
+            if words[after:after+1] == ["<"] and words[after+2:after+5] == [">", ":", ":"]:
+                ty = words[after+1]
+                after += 5
+            if words[after:after+2] == ["new", "("]:
+                # An otherwise unconstrained Rattle float literal defaults
+                # to f64. Preserve explicitly suffixed f32/f64 literals.
+                if not ty:
+                    literal = after+2
+                    if words[literal:literal+1] in (["-"], ["+"]):
+                        literal += 1
+                    if literal < len(tokens) and tokens[literal].kind == "number":
+                        ty = "f32" if words[literal].endswith("f32") else "f64"
+                constructor = "crate::__rattlec_std::num::maybe_nan"
+                if ty:
+                    constructor += "::<" + ty + ">"
+                chunks.extend((source[cursor:t.start], constructor))
+                cursor = tokens[after].end
         elif t.text in ("std", "core") and words[i + 1:i + 3] == [":", ":"]:
             first = _path_start(tokens, i)
             if first is None or i + 3 >= len(words):
                 continue
             name = words[i + 3]
-            if rust_dialect and name not in ("lang", "io", "fs"):
+            if rust_dialect and name not in ("lang", "io", "fs", "vec", "alloc", "num"):
                 continue
             if name not in _MODULES:
                 continue
@@ -84,7 +112,8 @@ def adapt(source: str, is_root: bool = True, *, rust_dialect: bool = False,
     chunks.extend((source[cursor:], trailer))
     # Glob imports let an explicit declaration or import shadow prelude names.
     # Append after the user's items so inner docs and attributes stay first.
-    if not rust_dialect and {"abort", "destroy_empty", "as_bytes"}.intersection(words):
+    if ((not rust_dialect and {"abort", "destroy_empty", "as_bytes"}.intersection(words))
+            or {"zeroed", "extend_zeroed"}.intersection(words)):
         chunks.append("\n#[allow(unused_imports)] use crate::__rattlec_std::preview_prelude::*;\n")
     if is_root and include_runtime:
         chunks.extend(("\n", _runtime()))

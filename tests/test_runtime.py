@@ -130,6 +130,103 @@ fn main() {
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, 'hello')
 
+    def test_zeroable_slots_and_heap(self):
+        result = self.compile("""
+use std::vec::Zeroable;
+use std::slot::Slots;
+#[global_allocator]
+static HEAP: std::alloc::Heap = std::alloc::Heap;
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Word(u8);
+impl Zeroable for Word {
+    fn zeroed() -> Self { Word(0) }
+    fn zeroed_vec(len: usize) -> Vec<Self> { vec![Word(0); len] }
+}
+fn main() {
+    let mut words = vec![Word(1); 2];
+    words.extend_zeroed(4);
+    assert_eq!(words, [Word(1), Word(1), Word(0), Word(0), Word(0), Word(0)]);
+    assert_eq!(Vec::<u8>::zeroed(3), [0, 0, 0]);
+    let mut slots = Slots::from_vec(vec![1, 2, 3]);
+    assert_eq!(*slots.at(1), 2);
+    assert_eq!(slots.take(0), 1);
+    slots.put(0, 4);
+    assert_eq!(slots.into_vec(3), [4, 2, 3]);
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_promise_wait_before_and_after_notification(self):
+        result = self.compile("""
+use std::sync::{Condvar, promise::{Brand, Branded, with_brand}};
+use std::thread;
+struct Work;
+impl Branded<()> for Work {
+    fn run<B: 'static>(self, brand: Brand<B>) {
+        let mut event = Condvar::new();
+        let (promise, waiter, mut flag) = event.promise(brand);
+        let (mut left, mut right) = waiter.split();
+        thread::join(move || {
+            left.sleep();
+        }, move || {
+            promise.notify_all(&mut flag);
+            right.sleep();
+            assert!(right.finds_set(&mut flag));
+        });
+    }
+}
+fn main() { with_brand(Work); }
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_maybe_nan_and_float_casts(self):
+        result = self.compile("""
+use core::num::{MaybeNan, casts::FloatCast};
+const NAN: MaybeNan<f64> = MaybeNan::new(f64::NAN);
+fn main() {
+    let x = MaybeNan::<f32>::new(-4.0);
+    let y = MaybeNan::new(4.0);
+    assert!(x.sqrt().is_nan() && NAN.is_nan());
+    assert_eq!(y.sqrt(), 2.0);
+    let a: u8 = x.cast();
+    let b: i32 = y.cast();
+    let c: MaybeNan<f64> = NAN.cast();
+    assert!(a == 0 && b == 4 && c.is_nan());
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_positional_vectors_preserve_stream_cursors(self):
+        src = """
+use std::io::{self, IoSlice, IoSliceMut};
+fn main() {
+    let mut first = [0; 2];
+    let mut second = [0; 3];
+    let n = io::read_vectored_at(0, &mut [IoSliceMut::new(&mut first),
+        IoSliceMut::new(&mut second)], 2).unwrap();
+    assert_eq!(n, 4);
+    assert_eq!(&first, b"cd");
+    assert_eq!(&second[..2], b"ef");
+    assert_eq!(io::read(0, &mut first).unwrap(), 2);
+    assert_eq!(&first, b"ab");
+    assert_eq!(io::write_vectored_at(1, &[IoSlice::new(b"cd"), IoSlice::new(b"e")], 2), Ok(3));
+    assert_eq!(io::write_vectored_with(1, &[IoSlice::new(b"ab")], usize::MAX, 2), Ok(2));
+    assert_eq!(io::write_vectored_with(1, &[IoSlice::new(b"f")], 0, 16), Ok(1));
+}
+"""
+        with tempfile.TemporaryDirectory() as d:
+            directory = Path(d)
+            path, binary = directory / 'main.rs', directory / 'program'
+            path.write_text(adapt(src))
+            build = subprocess.run([RUSTC, '--edition=2021', '-Funsafe-code', str(path),
+                                    '-o', str(binary)], capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            (directory / 'input').write_bytes(b'abcdef')
+            with (directory / 'input').open('rb') as inp, (directory / 'output').open('wb') as out:
+                run = subprocess.run([binary], stdin=inp, stdout=out, stderr=subprocess.PIPE, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual((directory / 'output').read_bytes(), b'abcdef')
+
     def test_threads_and_exit(self):
         result = self.compile('''
 use std::thread;

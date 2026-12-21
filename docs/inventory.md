@@ -123,3 +123,10 @@ overlap of exact exit status and stdout digest with no stderr may indicate
 nondeterministic behavior, but can also occur by chance and is not equivalence.
 `repeated_observations` and the individual run hashes record overlap and
 disagreement without changing either numerator or the frozen denominator.
+
+An optional CI gate, `--require-frozen-matches 440`, fails after saving the
+report unless at least 440 of the original 463 guarded runs matched exactly.
+Use `--require-compatibility-frozen-matches 440` with `--compatibility` for
+a separate unchecked gate. Both reject a changed frozen denominator. Manual
+workflow inputs expose the same options; they are disabled by default, and the
+artifact upload runs even on threshold failure.

@@ -95,6 +95,84 @@ impl Drop for U { fn drop(&mut self) { println!("{}", self.0); } }"""
             with self.assertRaisesRegex(ValueError, "proof and spec"):
                 lower(path)
 
+    def test_trait_object_affine_bound(self):
+        source = "trait Gauge {}\nfn f(_x: Box<dyn Gauge + Drop>) {}"
+        rust, notes = erase(source, "x.rt")
+        self.assertNotIn("+ Drop", rust)
+        self.assertEqual(notes[0]["status"], "proof-only")
+        self.assertEqual(erase(source, "x.rs")[0], source)
+
+    def test_local_path_staging_opt_in_and_no_escape(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / "main.rs"
+            path.write_text('#[path = "helper.rs"] mod other; fn main() { other::f(); }')
+            (root / "helper.rs").write_text("pub fn f() {}")
+            with self.assertRaisesRegex(ValueError, "path overrides"):
+                lower(path)
+            crate = lower(path, compatibility=True)
+            self.assertIn(Path("helper.rs"), crate.units)
+            self.assertEqual(len([n for n in crate.notes if n["status"] == "unchecked"]), 2)
+            path.write_text('#[path = "../external.rs"] mod other; fn main() {}')
+            with self.assertRaisesRegex(ValueError, "path overrides"):
+                lower(path, compatibility=True)
+
+    def test_slice_deref(self):
+        source = """use core::ops::DerefSlice;
+struct S([u8;2]);
+impl DerefSlice for S {
+    type Elem = u8;
+    fn deref(&self) -> &[u8] { &self.0 }
+}
+fn head<T: DerefSlice<Elem = u8>>(x: &T) -> u8 { x[0] }"""
+        rust, notes = erase(source, "x.rt")
+        self.assertIn("type Target = [u8]", rust)
+        self.assertIn("Deref<Target = [u8]>", rust)
+        self.assertNotIn("DerefSlice", rust)
+
+    def test_binder_docs_only(self):
+        source = """struct S {
+    #[doc = "kept"]
+    f: for<#[doc = "gone"] 'a, #[doc = "also gone"] 'b> fn(&'a u8, &'b u8),
+}"""
+        rust, notes = erase(source, "x.rs")
+        self.assertIn('doc = "kept"', rust)
+        self.assertNotIn("gone", rust)
+        self.assertEqual(len(notes), 2)
+
+    def test_unit_return_function_pointer_before_macro_arrow(self):
+        source = """macro_rules! ranks {
+            ($($ty:ty => $rank:expr),*) => {
+                $(const _: Option<$ty> = None;)*
+            };
+        }
+        ranks!(fn() => 8);
+        unknown!(fn() => 8);"""
+        rust, _ = erase(source, "x.rt")
+        self.assertIn("ranks!(fn() -> () => 8)", rust)
+        self.assertIn("unknown!(fn() => 8)", rust)
+
+    @unittest.skipUnless(shutil.which("rustc"), "native Rust compiler required")
+    def test_nested_checked_casts_preserve_inner_failure(self):
+        source = """fn main() -> u8 {
+            let vals = [7u32, 300];
+            let first = vals[0u16 as usize] as u8;
+            assert_eq!(first, 7);
+            let _ = vals[1] as u8 as u32;
+            0
+        }"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / "x.rt"
+            path.write_text(source)
+            rust = root / "main.rs"
+            rust.write_text(lower(path).units[Path("main.rs")])
+            exe = root / "program"
+            subprocess.run(["rustc", "--edition=2021", str(rust), "-o", str(exe)], check=True)
+            result = subprocess.run([str(exe)], capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"cast to u8 failed", result.stderr)
+
     @unittest.skipUnless(shutil.which("rustc"), "native Rust compiler required")
     def test_native_level_and_assembly_reference_body(self):
         source = """asm fn same<level l>(x: u8) -> u8

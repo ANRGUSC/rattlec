@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from .dialect import experimental_features, needs_older_patterns, preferred_edition, rewrite_patterns
+from .dialect import experimental_features, needs_older_patterns, preferred_edition, reborrow_local_pins, rewrite_patterns
 from .lower import lower
 from .proof import Unavailable, build_unproved, run_proof
 
@@ -70,6 +70,7 @@ def _report(path, data):
 
 def preview(a, rest, report):
     start = time.perf_counter()
+    report.setdefault("mode", "compatibility" if a.compatibility else "preview")
     out = a.out_dir
     src = out / ("compatibility-src" if a.compatibility else "src")
     if a.compatibility:
@@ -80,6 +81,8 @@ def preview(a, rest, report):
         options["compatibility"] = True
     crate = lower(a.source, **options)
     units = {rel: rewrite_patterns(text) for rel, text in crate.units.items()}
+    if a.compatibility:
+        units = {rel: reborrow_local_pins(text) for rel, text in units.items()}
     edition = a.edition or preferred_edition(units)
     features = experimental_features(units) if a.compatibility else []
     report.update(edition=edition, experimental_features=features,
@@ -163,7 +166,7 @@ def preview(a, rest, report):
                 report["command"] = cmd
                 build = subprocess.run(cmd, env=env)
             elif diagnostic:
-                sys.stderr.buffer.write(diagnostic)
+                sys.stderr.write(diagnostic.decode(errors="replace"))
                 sys.stderr.flush()
         except FileNotFoundError:
             log(f"missing {compiler[0]}. Install Rust or specify --rustc")

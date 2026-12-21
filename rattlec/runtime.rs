@@ -19,6 +19,7 @@ pub mod __rattlec_std {
 
     pub mod preview_prelude {
         pub use ::std::process::abort;
+        pub use super::vec::{ZeroedVec, ExtendZeroed};
         #[cfg(unix)]
         pub use ::std::os::unix::ffi::OsStrExt;
         use ::std::collections::{BTreeMap, HashMap, LinkedList, VecDeque};
@@ -44,6 +45,83 @@ pub mod __rattlec_std {
         empty_impl!(HashMap<K, V, S>);
     }
 
+    pub mod alloc {
+        pub use ::std::alloc::*;
+        // Host allocator, without Rattle's kept-block reuse or heap accounting.
+        pub use ::std::alloc::System as Heap;
+    }
+
+    pub mod vec {
+        pub use ::std::vec::*;
+
+        pub trait Zeroable: Sized {
+            fn zeroed() -> Self;
+            fn zeroed_vec(len: usize) -> Vec<Self>;
+        }
+        macro_rules! zeroable {
+            ($($ty:ty => $zero:expr),*) => {$(
+                impl Zeroable for $ty {
+                    fn zeroed() -> Self { $zero }
+                    fn zeroed_vec(len: usize) -> Vec<Self> { vec![$zero; len] }
+                }
+            )*};
+        }
+        zeroable!(bool => false, u8 => 0, u16 => 0, u32 => 0, u64 => 0,
+            u128 => 0, usize => 0, i8 => 0, i16 => 0, i32 => 0,
+            i64 => 0, i128 => 0, isize => 0, f32 => 0.0, f64 => 0.0);
+
+        pub trait ZeroedVec: Sized {
+            fn zeroed(len: usize) -> Self;
+        }
+        impl<T: Zeroable> ZeroedVec for Vec<T> {
+            fn zeroed(len: usize) -> Self { T::zeroed_vec(len) }
+        }
+
+        pub trait ExtendZeroed {
+            fn extend_zeroed(&mut self, additional: usize);
+        }
+        impl<T: Zeroable + Copy> ExtendZeroed for Vec<T> {
+            fn extend_zeroed(&mut self, additional: usize) {
+                let len = self.len();
+                let total = len.checked_add(additional).expect("capacity overflow");
+                if total <= self.capacity() || additional < len {
+                    self.resize(total, T::zeroed());
+                } else {
+                    // Match Rattle's allocation path without its kept-block
+                    // optimization, safely handling a wrong Zeroable impl.
+                    let mut longer = T::zeroed_vec(total);
+                    let count = len.min(longer.len());
+                    longer[..count].copy_from_slice(&self[..count]);
+                    *self = longer;
+                }
+            }
+        }
+    }
+
+    pub mod num {
+        pub use ::std::num::*;
+        // Its values and operations have the host IEEE representation. Unlike
+        // Rattle, the preview does not canonicalize arbitrary NaN payloads.
+        pub type MaybeNan<F> = F;
+        pub const fn maybe_nan<F>(value: F) -> F { value }
+        pub mod casts {
+            pub trait FloatCast<To> { fn cast(self) -> To; }
+            macro_rules! casts {
+                ($from:ty => $($to:ty),*) => {$(
+                    impl FloatCast<$to> for $from {
+                        fn cast(self) -> $to { self as $to }
+                    }
+                )*};
+            }
+            macro_rules! float_from {
+                ($($from:ty),*) => {$(casts!($from => f32, f64);)*};
+            }
+            float_from!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
+            casts!(f32 => f32, f64, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
+            casts!(f64 => f32, f64, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
+        }
+    }
+
     pub mod marker {
         pub use ::std::marker::*;
 
@@ -60,8 +138,9 @@ pub mod __rattlec_std {
         impl<T: ?Sized> Affine for T {}
     }
 
-    // Safe host streams only. Never open, own or borrow a raw descriptor
-    // supplied by a preview program. Buffered Rust streams are not a syscall log.
+    // Safe host streams only. Duplicate only the standard stream descriptors;
+    // never borrow an arbitrary descriptor supplied by preview code. Buffered
+    // Rust streams are not a syscall log.
     pub mod io {
         pub use ::std::io::*;
 
@@ -123,6 +202,94 @@ pub mod __rattlec_std {
         {
             let used = &buffers[..buffers.len().min(1024)];
             output(file, |out| out.write_vectored(used)).map_err(errno)
+        }
+
+        // Duplicate a standard stream via AsFd, not from a raw integer. The
+        // resulting File shares the original open-file description on Linux.
+        fn standard_file(file: u32) -> ::std::result::Result<::std::fs::File, Errno> {
+            use ::std::os::fd::AsFd;
+            let owned = match file {
+                0 => stdin().as_fd().try_clone_to_owned(),
+                1 => { stdout().lock().flush().map_err(errno)?; stdout().as_fd().try_clone_to_owned() }
+                2 => stderr().as_fd().try_clone_to_owned(),
+                _ => return Err(Errno(9)),
+            };
+            owned.map(::std::fs::File::from).map_err(errno)
+        }
+
+        // One positional host operation, preserving the stream's cursor.
+        // Bound by Linux's IOV_MAX and MAX_RW_COUNT; the temporary vector
+        // avoids repeated positional calls and does not alias user buffers.
+        const MAX_RW_COUNT: usize = 0x7ffff000;
+        pub fn read_vectored_at(file: u32, buffers: &mut [IoSliceMut<'_>], offset: usize)
+            -> ::std::result::Result<usize, Errno>
+        {
+            use ::std::os::unix::fs::FileExt;
+            let host = standard_file(file)?;
+            let total = buffers.iter().take(1024).fold(0usize,
+                |count, b| count.saturating_add(b.len())).min(MAX_RW_COUNT);
+            let mut bytes = Vec::new();
+            bytes.try_reserve_exact(total).map_err(|_| Errno(12))?;
+            bytes.resize(total, 0);
+            let n = host.read_at(&mut bytes, offset as u64).map_err(errno)?;
+            let mut used = 0;
+            for buffer in buffers.iter_mut().take(1024) {
+                let part = buffer.len().min(n - used);
+                buffer[..part].copy_from_slice(&bytes[used..used+part]);
+                used += part;
+            }
+            Ok(n)
+        }
+
+        pub fn write_vectored_at(file: u32, buffers: &[IoSlice<'_>], offset: usize)
+            -> ::std::result::Result<usize, Errno>
+        {
+            use ::std::os::unix::fs::FileExt;
+            let host = standard_file(file)?;
+            let total = buffers.iter().take(1024).fold(0usize,
+                |count, b| count.saturating_add(b.len())).min(MAX_RW_COUNT);
+            let mut bytes = Vec::new();
+            bytes.try_reserve_exact(total).map_err(|_| Errno(12))?;
+            for buffer in buffers.iter().take(1024) {
+                let part = buffer.len().min(total - bytes.len());
+                bytes.extend_from_slice(&buffer[..part]);
+            }
+            host.write_at(&bytes, offset as u64).map_err(errno)
+        }
+
+        pub fn read_vectored_with(file: u32, buffers: &mut [IoSliceMut<'_>], offset: usize, flags: u32)
+            -> ::std::result::Result<usize, Errno>
+        {
+            // The host safe API does not expose per-operation Linux flags.
+            if flags != 0 { return Err(Errno(95)); }
+            if offset == usize::MAX { read_vectored(file, buffers) }
+            else { read_vectored_at(file, buffers, offset) }
+        }
+
+        pub fn write_vectored_with(file: u32, buffers: &[IoSlice<'_>], offset: usize, flags: u32)
+            -> ::std::result::Result<usize, Errno>
+        {
+            const DSYNC: u32 = 2;
+            const SYNC: u32 = 4;
+            const APPEND: u32 = 16;
+            if flags & !(DSYNC | SYNC | APPEND) != 0 { return Err(Errno(95)); }
+            let n = if flags & APPEND != 0 {
+                // A separate append-only description yields an atomic append
+                // without moving the standard stream's position. Restricted to
+                // regular stdout/stderr files and an explicit positional offset.
+                if !matches!(file, 1 | 2) || offset == usize::MAX { return Err(Errno(95)); }
+                if !standard_file(file)?.metadata().map_err(errno)?.is_file() { return Err(Errno(95)); }
+                let mut append = ::std::fs::OpenOptions::new().append(true)
+                    .open(format!("/proc/self/fd/{file}")).map_err(errno)?;
+                append.write_vectored(&buffers[..buffers.len().min(1024)]).map_err(errno)?
+            } else if offset == usize::MAX { write_vectored(file, buffers)? }
+            else { write_vectored_at(file, buffers, offset)? };
+            if flags != 0 {
+                let host = standard_file(file)?;
+                if flags & SYNC != 0 { host.sync_all().map_err(errno)?; }
+                else { host.sync_data().map_err(errno)?; }
+            }
+            Ok(n)
         }
 
         pub fn write_all(file: u32, bytes: &[u8]) -> Result<()> {
@@ -634,6 +801,70 @@ pub mod __rattlec_std {
             pub fn notify_all(&self) { self.notify(true); }
         }
 
+        pub mod promise {
+            use super::{Condvar, Mutex, Leveled, MutexGuard};
+            use ::std::{marker::PhantomData, sync::Arc};
+
+            #[derive(Default)]
+            struct Notice {
+                kept: ::std::sync::Mutex<bool>,
+                wake: ::std::sync::Condvar,
+            }
+
+            pub struct Brand<B>(PhantomData<fn(B) -> B>);
+            impl<B> Brand<B> { pub fn with_level(self) -> Self { self } }
+            pub trait Branded<R> { fn run<B: 'static>(self, brand: Brand<B>) -> R; }
+            pub fn with_brand<R, W: Branded<R>>(work: W) -> R {
+                work.run::<()>(Brand(PhantomData))
+            }
+
+            pub struct Promise<'a, B>(Arc<Notice>, PhantomData<(&'a mut Condvar, fn(B) -> B)>);
+            pub struct Waiter<'a, B>(Arc<Notice>, PhantomData<(&'a mut Condvar, fn(B) -> B)>);
+            pub struct Flag<B>(Arc<Notice>, bool, PhantomData<fn(B) -> B>);
+
+            impl Condvar {
+                pub fn promise<'a, B>(&'a mut self, _brand: Brand<B>) -> (Promise<'a, B>, Waiter<'a, B>, Flag<B>) {
+                    let notice = Arc::new(Notice::default());
+                    (Promise(notice.clone(), PhantomData), Waiter(notice.clone(), PhantomData),
+                        Flag(notice, false, PhantomData))
+                }
+            }
+            impl<B> Promise<'_, B> {
+                pub fn notify_all(self, flag: &mut Flag<B>) {
+                    assert!(Arc::ptr_eq(&self.0, &flag.0), "promise flag does not belong to this notice");
+                    flag.1 = true;
+                    *self.0.kept.lock().unwrap() = true;
+                    self.0.wake.notify_all();
+                }
+            }
+            impl<B: 'static> Promise<'static, B> {
+                pub fn spawn<F: FnOnce(Self) + Send + 'static>(self, work: F) {
+                    super::super::thread::spawn_detached(move || work(self));
+                }
+            }
+            impl<B> Waiter<'_, B> {
+                pub fn split(self) -> (Self, Self) {
+                    let other = Self(self.0.clone(), PhantomData);
+                    (self, other)
+                }
+                pub fn finds_set(&mut self, flag: &mut Flag<B>) -> bool {
+                    assert!(Arc::ptr_eq(&self.0, &flag.0), "promise flag does not belong to this notice");
+                    flag.1
+                }
+                pub fn sleep(&mut self) {
+                    let kept = self.0.kept.lock().unwrap();
+                    drop(self.0.wake.wait_while(kept, |kept| !*kept).unwrap());
+                }
+                pub fn wait<'m, T>(&mut self, mutex: &'m Mutex<T, Leveled>, guard: MutexGuard<'m, T>)
+                    -> MutexGuard<'m, T>
+                {
+                    guard.unlock();
+                    self.sleep();
+                    mutex.lock()
+                }
+            }
+        }
+
         impl Listener<'_> {
             pub fn wait(self) {
                 let current = self.owner.notices.lock().unwrap();
@@ -807,6 +1038,49 @@ pub mod __rattlec_std {
             pub fn clear(&mut self) { drop(self.take()); }
             pub fn take(&mut self) -> T {
                 ManuallyDrop::into_inner(self.0.take().expect("take from empty slot"))
+            }
+        }
+
+        pub struct Slots<T>(Vec<Slot<T>>);
+        impl<T> Slots<T> {
+            pub const fn new() -> Self { Self(Vec::new()) }
+            pub fn with_capacity(capacity: usize) -> Self {
+                Self((0..capacity).map(|_| Slot(None)).collect())
+            }
+            pub fn try_with_capacity(capacity: usize) -> Result<Self, ::std::collections::TryReserveError> {
+                let mut slots = Vec::new();
+                slots.try_reserve_exact(capacity)?;
+                slots.resize_with(capacity, || Slot(None));
+                Ok(Self(slots))
+            }
+            pub fn try_grow(&mut self, capacity: usize) -> Result<(), ::std::collections::TryReserveError> {
+                assert!(capacity >= self.capacity());
+                self.0.try_reserve_exact(capacity - self.capacity())?;
+                self.0.resize_with(capacity, || Slot(None));
+                Ok(())
+            }
+            pub fn capacity(&self) -> usize { self.0.len() }
+            pub fn as_slice(&self) -> &[Slot<T>] { &self.0 }
+            pub fn as_mut_slice(&mut self) -> &mut [Slot<T>] { &mut self.0 }
+            pub fn put(&mut self, index: usize, value: T) { self.0[index].put(value); }
+            pub fn take(&mut self, index: usize) -> T { self.0[index].take() }
+            pub fn at(&self, index: usize) -> &T { self.0[index].get() }
+            pub fn at_mut(&mut self, index: usize) -> &mut T { self.0[index].get_mut() }
+            pub fn vacated(mut self) -> Self {
+                for slot in &mut self.0 { slot.0 = None; }
+                self
+            }
+            pub fn from_vec(values: Vec<T>) -> Self {
+                let capacity = values.capacity();
+                let mut slots = Self::with_capacity(capacity);
+                for (slot, value) in slots.0.iter_mut().zip(values) { slot.put(value); }
+                slots
+            }
+            pub fn into_vec(mut self, len: usize) -> Vec<T> {
+                assert!(len <= self.capacity());
+                let mut values = Vec::with_capacity(self.capacity());
+                for slot in &mut self.0[..len] { values.push(slot.take()); }
+                values
             }
         }
 
