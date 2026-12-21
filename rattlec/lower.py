@@ -9,6 +9,8 @@ import re
 from .frontend import erase
 from .lexer import matching, tokenize
 from .runtime import adapt, needs_runtime
+from .tls import lower_tls
+from .named import erase_unused_named_impls
 
 PROOF_DIRS = {"proofs", "lemmas", "specs"}
 INT = re.compile(r"[ui](?:8|16|32|64|128|size)\Z")
@@ -229,6 +231,10 @@ def lower(source: Path, *, allow_unsafe=False, strict=False, compatibility=False
         syntax_filename = filename + ".rs" if path.suffix == ".in" else filename
         prepared, rust, mods = _prepare(data.decode("utf8"), syntax_filename, allow_unsafe, unit_notes,
                                          compatibility=compatibility)
+        if compatibility:
+            if path == root and not stage_local and not mods:
+                prepared = erase_unused_named_impls(prepared, syntax_filename, unit_notes)
+            prepared = lower_tls(prepared, syntax_filename, unit_notes)
         erased, rows = erase(prepared, syntax_filename)
         for item in rows + unit_notes:
             if strict and item["status"] in ("proof-only", "unchecked"):
