@@ -5,6 +5,7 @@ from collections import Counter
 import hashlib
 import json
 import os
+import re
 import signal
 from pathlib import Path, PurePosixPath
 import subprocess
@@ -51,7 +52,40 @@ def inventory(root):
     return rows
 
 
-def invoke(command, cwd, seconds):
+def diagnostic(stream):
+    """Find the first rustc error even behind lengthy proof-only notes."""
+    stream.seek(0)
+    fallback = ""
+    while line := stream.readline(16384):
+        line = line.decode(errors="replace").strip()
+        if not line or "proof-only" in line:
+            continue
+        if line.startswith(("error:", "error[", "error ")):
+            return line[:1000]
+        if line.startswith("rattlec:"):
+            fallback = line[:1000]
+        elif not fallback:
+            fallback = line[:1000]
+    return fallback or "(no diagnostic)"
+
+
+def category(message):
+    if m := re.match(r"error\[(E\d+)\]", message):
+        return m.group(1)
+    for key, text in (
+        ("unsafe", "unsafe operation or impl"),
+        ("float", "floating point requires"),
+        ("contract-syntax", "after contract"),
+        ("checked-cast", "checked cast"),
+        ("includes", "external includes"),
+        ("module", "missing or ambiguous module"),
+    ):
+        if text in message:
+            return key
+    return "rustc-other" if message.startswith("error") else "other"
+
+
+def invoke(command, cwd, seconds, *, compile_step=False):
     # Programs can print indefinitely. Stream to files rather than accumulating
     # their full output in the Python process.
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
@@ -69,8 +103,12 @@ def invoke(command, cwd, seconds):
         stdout.seek(0)
         stderr.seek(0)
         excerpt = stderr.read(400)
-        return dict(exit=p.returncode, stdout=hashlib.file_digest(stdout, "sha256").hexdigest(),
-                    stderr=excerpt.decode(errors="replace"), has_stderr=bool(excerpt))
+        result = dict(exit=p.returncode, stdout=hashlib.file_digest(stdout, "sha256").hexdigest(),
+                      stderr=excerpt.decode(errors="replace"), has_stderr=bool(excerpt))
+        if compile_step and p.returncode:
+            result["diagnostic"] = diagnostic(stderr)
+            result["category"] = category(result["diagnostic"])
+        return result
 
 
 def measure(root, compiler, src, work):
@@ -85,7 +123,7 @@ def measure(root, compiler, src, work):
             cmd = [sys.executable, "-m", "rattlec", "build", src, "--out-dir",
                    out / "build", "-o", exe]
             cwd = Path.cwd()
-        build = row[mode] = invoke(cmd, cwd, 60)
+        build = row[mode] = invoke(cmd, cwd, 60, compile_step=True)
         if build.get("exit") == 0 and exe.is_file():
             run = out / "run"
             run.mkdir()
@@ -161,6 +199,10 @@ def main():
         report = dict(pin=PIN, summary=stats, groups=groups(rows), files=rows)
         if not stats["statuses"].get("unmeasured"):
             baseline = Path(__file__).resolve().parents[1] / "docs/inventory-7304518.tsv"
+            report["rejections"] = dict(Counter(
+                row["preview"]["category"] for row in rows if row.get("status") == "preview_rejection"
+            ).most_common())
+            print("rejections", json.dumps(report["rejections"]), flush=True)
             report["frozen"] = compare_frozen(rows, baseline)
             print("frozen", json.dumps(report["frozen"]), flush=True)
         args.out.write_text(json.dumps(report, indent=2) + "\n")
