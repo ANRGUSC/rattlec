@@ -1,5 +1,6 @@
 """Frozen guard families, strict lowering and detection accounting."""
 from collections import Counter
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,6 +14,12 @@ class GuardBenchmark(unittest.TestCase):
     def test_inventory(self):
         rows = list(corpus())
         self.assertEqual(len(rows), 400)
+        digest = hashlib.sha256()
+        for row in rows:
+            payload = f"{row.name}\0{row.source}\0{row.exit_code}\0{row.panic}\0"
+            digest.update(payload.encode())
+        self.assertEqual(digest.hexdigest(),
+                         "2536d0bd40c0dc42121d2fc45233d61660f3db4186564b207e46fa43575af5b5")
         self.assertEqual(len({row.name for row in rows}), 400)
         self.assertEqual(len({row.source for row in rows}), 400)
         self.assertEqual(Counter((row.group, bool(row.panic)) for row in rows),
