@@ -1,0 +1,128 @@
+{
+  "pin": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "results": {
+    "constant": {
+      "unproved": {
+        "status": "built",
+        "exit": 7,
+        "stderr": "",
+        "stdout": "",
+        "ms": 101.95,
+        "samples_ms": [
+          103.27,
+          552.19,
+          948.83,
+          868.79,
+          698.55
+        ],
+        "median_ms": 698.55
+      },
+      "preview": {
+        "status": "built",
+        "exit": 7,
+        "stderr": "",
+        "stdout": "",
+        "ms": 12242.91,
+        "samples_ms": [
+          152.08,
+          147.62,
+          131.1,
+          129.19,
+          136.12
+        ],
+        "median_ms": 136.12
+      }
+    },
+    "valid": {
+      "unproved": {
+        "status": "built",
+        "exit": 0,
+        "stderr": "",
+        "stdout": "",
+        "ms": 95.58,
+        "samples_ms": [
+          89.12,
+          95.49,
+          95.35,
+          96.89,
+          95.32
+        ],
+        "median_ms": 95.35
+      },
+      "preview": {
+        "status": "built",
+        "exit": 0,
+        "stderr": "",
+        "stdout": "",
+        "ms": 2142.85,
+        "samples_ms": [
+          142.97,
+          156.33,
+          140.34,
+          144.71,
+          143.4
+        ],
+        "median_ms": 143.4
+      }
+    },
+    "precondition": {
+      "unproved": {
+        "status": "built",
+        "exit": 11,
+        "stderr": "",
+        "stdout": "",
+        "ms": 87.29
+      },
+      "preview": {
+        "status": "built",
+        "exit": -6,
+        "stderr": "\nthread 'main' (3322) panicked at /tmp/tmpnjw_g_go/precondition/preview/src/main.rs:1:29:\nrattlec: requires failed at line 1\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+        "stdout": "",
+        "ms": 109.88
+      }
+    },
+    "postcondition": {
+      "unproved": {
+        "status": "built",
+        "exit": 7,
+        "stderr": "",
+        "stdout": "",
+        "ms": 104.49
+      },
+      "preview": {
+        "status": "built",
+        "exit": -6,
+        "stderr": "\nthread 'main' (3354) panicked at /tmp/tmpnjw_g_go/postcondition/preview/src/main.rs:1:67:\nrattlec: ensures failed at line 1\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+        "stdout": "",
+        "ms": 134.85
+      }
+    },
+    "narrowing": {
+      "unproved": {
+        "status": "built",
+        "exit": 44,
+        "stderr": "",
+        "stdout": "",
+        "ms": 108.37
+      },
+      "preview": {
+        "status": "built",
+        "exit": -6,
+        "stderr": "\nthread 'main' (3396) panicked at /tmp/tmpnjw_g_go/narrowing/preview/src/main.rs:1:97:\nrattlec: cast to u8 failed at line 1: TryFromIntError(PosOverflow)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+        "stdout": "",
+        "ms": 637.64
+      }
+    },
+    "double_loan": {
+      "unproved": {
+        "status": "failed",
+        "error": "error: this is mutably borrowed while it is already borrowed\n --> /tmp/tmpnjw_g_go/double_loan.rt:5:13\n  |\n5 |     let b = &mut n;\n  |             ^^^^^^\nnote: the borrow is at /tmp/tmpnjw_g_go/double_loan.rt:4:13\n  |\n4 |     let a = &mut n;\n  |             ^^^^^^\n\nfound 1 error\nOfficial build exited 1. See /tmp/tmpnjw_g_go/double_loan/unproved/build.log\n",
+        "failure_kind": "diagnostic"
+      },
+      "preview": {
+        "status": "rejected",
+        "error": "error[E0499]: cannot borrow `n` as mutable more than once at a time\n --> /tmp/tmpnjw_g_go/double_loan/preview/src/main.rs:5:13\n  |\n4 |     let a = &mut n;\n  |             ------ first mutable borrow occurs here\n5 |     let b = &mut n;\n  |             ^^^^^^ second mutable borrow occurs here\n6 |     *a + *b\n  |     -- first borrow later used here\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0499`.\n"
+      }
+    }
+  }
+}
