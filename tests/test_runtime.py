@@ -196,6 +196,37 @@ fn main() {
 """)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_positional_vectors_preserve_stream_cursors(self):
+        src = """
+use std::io::{self, IoSlice, IoSliceMut};
+fn main() {
+    let mut first = [0; 2];
+    let mut second = [0; 3];
+    let n = io::read_vectored_at(0, &mut [IoSliceMut::new(&mut first),
+        IoSliceMut::new(&mut second)], 2).unwrap();
+    assert_eq!(n, 4);
+    assert_eq!(&first, b"cd");
+    assert_eq!(&second[..2], b"ef");
+    assert_eq!(io::read(0, &mut first).unwrap(), 2);
+    assert_eq!(&first, b"ab");
+    assert_eq!(io::write_vectored_at(1, &[IoSlice::new(b"cd"), IoSlice::new(b"e")], 2), Ok(3));
+    assert_eq!(io::write_vectored_with(1, &[IoSlice::new(b"ab")], usize::MAX, 2), Ok(2));
+    assert_eq!(io::write_vectored_with(1, &[IoSlice::new(b"f")], 0, 16), Ok(1));
+}
+"""
+        with tempfile.TemporaryDirectory() as d:
+            directory = Path(d)
+            path, binary = directory / 'main.rs', directory / 'program'
+            path.write_text(adapt(src))
+            build = subprocess.run([RUSTC, '--edition=2021', '-Funsafe-code', str(path),
+                                    '-o', str(binary)], capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            (directory / 'input').write_bytes(b'abcdef')
+            with (directory / 'input').open('rb') as inp, (directory / 'output').open('wb') as out:
+                run = subprocess.run([binary], stdin=inp, stdout=out, stderr=subprocess.PIPE, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual((directory / 'output').read_bytes(), b'abcdef')
+
     def test_threads_and_exit(self):
         result = self.compile('''
 use std::thread;

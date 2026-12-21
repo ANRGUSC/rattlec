@@ -138,8 +138,9 @@ pub mod __rattlec_std {
         impl<T: ?Sized> Affine for T {}
     }
 
-    // Safe host streams only. Never open, own or borrow a raw descriptor
-    // supplied by a preview program. Buffered Rust streams are not a syscall log.
+    // Safe host streams only. Duplicate only the standard stream descriptors;
+    // never borrow an arbitrary descriptor supplied by preview code. Buffered
+    // Rust streams are not a syscall log.
     pub mod io {
         pub use ::std::io::*;
 
@@ -201,6 +202,94 @@ pub mod __rattlec_std {
         {
             let used = &buffers[..buffers.len().min(1024)];
             output(file, |out| out.write_vectored(used)).map_err(errno)
+        }
+
+        // Duplicate a standard stream via AsFd, not from a raw integer. The
+        // resulting File shares the original open-file description on Linux.
+        fn standard_file(file: u32) -> ::std::result::Result<::std::fs::File, Errno> {
+            use ::std::os::fd::AsFd;
+            let owned = match file {
+                0 => stdin().as_fd().try_clone_to_owned(),
+                1 => { stdout().lock().flush().map_err(errno)?; stdout().as_fd().try_clone_to_owned() }
+                2 => stderr().as_fd().try_clone_to_owned(),
+                _ => return Err(Errno(9)),
+            };
+            owned.map(::std::fs::File::from).map_err(errno)
+        }
+
+        // One positional host operation, preserving the stream's cursor.
+        // Bound by Linux's IOV_MAX and MAX_RW_COUNT; the temporary vector
+        // avoids repeated positional calls and does not alias user buffers.
+        const MAX_RW_COUNT: usize = 0x7ffff000;
+        pub fn read_vectored_at(file: u32, buffers: &mut [IoSliceMut<'_>], offset: usize)
+            -> ::std::result::Result<usize, Errno>
+        {
+            use ::std::os::unix::fs::FileExt;
+            let host = standard_file(file)?;
+            let total = buffers.iter().take(1024).fold(0usize,
+                |count, b| count.saturating_add(b.len())).min(MAX_RW_COUNT);
+            let mut bytes = Vec::new();
+            bytes.try_reserve_exact(total).map_err(|_| Errno(12))?;
+            bytes.resize(total, 0);
+            let n = host.read_at(&mut bytes, offset as u64).map_err(errno)?;
+            let mut used = 0;
+            for buffer in buffers.iter_mut().take(1024) {
+                let part = buffer.len().min(n - used);
+                buffer[..part].copy_from_slice(&bytes[used..used+part]);
+                used += part;
+            }
+            Ok(n)
+        }
+
+        pub fn write_vectored_at(file: u32, buffers: &[IoSlice<'_>], offset: usize)
+            -> ::std::result::Result<usize, Errno>
+        {
+            use ::std::os::unix::fs::FileExt;
+            let host = standard_file(file)?;
+            let total = buffers.iter().take(1024).fold(0usize,
+                |count, b| count.saturating_add(b.len())).min(MAX_RW_COUNT);
+            let mut bytes = Vec::new();
+            bytes.try_reserve_exact(total).map_err(|_| Errno(12))?;
+            for buffer in buffers.iter().take(1024) {
+                let part = buffer.len().min(total - bytes.len());
+                bytes.extend_from_slice(&buffer[..part]);
+            }
+            host.write_at(&bytes, offset as u64).map_err(errno)
+        }
+
+        pub fn read_vectored_with(file: u32, buffers: &mut [IoSliceMut<'_>], offset: usize, flags: u32)
+            -> ::std::result::Result<usize, Errno>
+        {
+            // The host safe API does not expose per-operation Linux flags.
+            if flags != 0 { return Err(Errno(95)); }
+            if offset == usize::MAX { read_vectored(file, buffers) }
+            else { read_vectored_at(file, buffers, offset) }
+        }
+
+        pub fn write_vectored_with(file: u32, buffers: &[IoSlice<'_>], offset: usize, flags: u32)
+            -> ::std::result::Result<usize, Errno>
+        {
+            const DSYNC: u32 = 2;
+            const SYNC: u32 = 4;
+            const APPEND: u32 = 16;
+            if flags & !(DSYNC | SYNC | APPEND) != 0 { return Err(Errno(95)); }
+            let n = if flags & APPEND != 0 {
+                // A separate append-only description yields an atomic append
+                // without moving the standard stream's position. Restricted to
+                // regular stdout/stderr files and an explicit positional offset.
+                if !matches!(file, 1 | 2) || offset == usize::MAX { return Err(Errno(95)); }
+                if !standard_file(file)?.metadata().map_err(errno)?.is_file() { return Err(Errno(95)); }
+                let mut append = ::std::fs::OpenOptions::new().append(true)
+                    .open(format!("/proc/self/fd/{file}")).map_err(errno)?;
+                append.write_vectored(&buffers[..buffers.len().min(1024)]).map_err(errno)?
+            } else if offset == usize::MAX { write_vectored(file, buffers)? }
+            else { write_vectored_at(file, buffers, offset)? };
+            if flags != 0 {
+                let host = standard_file(file)?;
+                if flags & SYNC != 0 { host.sync_all().map_err(errno)?; }
+                else { host.sync_data().map_err(errno)?; }
+            }
+            Ok(n)
         }
 
         pub fn write_all(file: u32, bytes: &[u8]) -> Result<()> {
