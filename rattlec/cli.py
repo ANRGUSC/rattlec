@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 
+from .dialect import experimental_features, needs_older_patterns, preferred_edition, rewrite_patterns
 from .lower import lower
 from .proof import Unavailable, build_unproved, run_proof
 
@@ -43,6 +44,10 @@ def parser():
             q.add_argument("--release", action="store_true", help="optimize while retaining guards")
             q.add_argument("--strict", action="store_true", help="reject proof-only obligations")
             q.add_argument("--allow-unsafe", action="store_true", help="unchecked preview of trusted code")
+            q.add_argument("--compatibility", action="store_true",
+                           help="experimental unchecked native translation of trusted code; no proof or safety claim")
+            q.add_argument("--edition", choices=("2021", "2024"),
+                           help="explicit Rust edition; default auto (prefer 2024)")
             q.add_argument("--mir", action="store_true", help="also emit rustc textual MIR")
             q.add_argument("--polonius", action="store_true", default=os.getenv("RATTLEC_POLONIUS") == "1",
                            help="use rustup nightly and -Zpolonius=next")
@@ -66,13 +71,24 @@ def _report(path, data):
 def preview(a, rest, report):
     start = time.perf_counter()
     out = a.out_dir
-    src = out / "src"
-    crate = lower(a.source, allow_unsafe=a.allow_unsafe, strict=a.strict)
+    src = out / ("compatibility-src" if a.compatibility else "src")
+    if a.compatibility:
+        log("WARNING: unchecked compatibility mode; unsafe operations, native numeric casts and "
+            "experimental Rust features may not preserve Rattle semantics. No proof or safety claim.")
+    options = {"allow_unsafe": a.allow_unsafe or a.compatibility, "strict": a.strict}
+    if a.compatibility:
+        options["compatibility"] = True
+    crate = lower(a.source, **options)
+    units = {rel: rewrite_patterns(text) for rel, text in crate.units.items()}
+    edition = a.edition or preferred_edition(units)
+    features = experimental_features(units) if a.compatibility else []
+    report.update(edition=edition, experimental_features=features,
+                  unchecked_compatibility=a.compatibility)
     report.update(inputs=crate.hashes, notes=crate.notes, entry=str(crate.entry))
     for n in crate.notes:
         if n["status"] in ("unchecked", "proof-only"):
             log(f"{n['file']}:{n['line']}: {n['status']} {n['kind']}", n.get("reason", ""))
-    for rel, text in crate.units.items():
+    for rel, text in units.items():
         dest = src / rel
         dest.parent.mkdir(exist_ok=True, parents=True)
         if dest.resolve() in map(Path, crate.hashes):
@@ -87,34 +103,41 @@ def preview(a, rest, report):
             if str(a.output.resolve()) in crate.hashes:
                 raise ValueError("refusing to overwrite source")
             a.output.parent.mkdir(exist_ok=True, parents=True)
-            a.output.write_text(crate.units[Path("main.rs")], encoding="utf8")
+            a.output.write_text(units[Path("main.rs")], encoding="utf8")
         log("emitted", a.output or entry, "(unchecked)")
         report["status"] = "emitted"
         return 0
     compiler = [a.rustc] if a.rustc else (["rustup", "run", "nightly", "rustc"] if a.polonius else ["rustc"])
-    flags = ["--edition=2021", "--crate-name", "rattle_preview",
+    flags = ["--edition=" + edition, "--crate-name", "rattle_preview",
              "-C", "overflow-checks=yes", "-C", "debug-assertions=yes"]
     if a.cmd == "test":
         flags.append("--test")
     else:
         flags += ["-C", "panic=abort"]
-    if a.allow_unsafe:
+    if a.allow_unsafe or a.compatibility:
         flags += ["--cfg", "rattlec_allow_unsafe"]
         log("WARNING: unchecked unsafe code permitted")
     else:
         flags += ["-F", "unsafe-code"]
+    env = None
+    if features:
+        flags += ["-Zcrate-attr=feature(" + ",".join(features) + ")"]
+        # Scope the unstable feature opt-in to this invocation and crate only.
+        env = dict(os.environ, RUSTC_BOOTSTRAP="rattle_preview")
+        log("WARNING: experimental Rust features enabled:", ", ".join(features))
     if a.polonius:
         flags += ["-Zpolonius=next"]
     if a.release:
         flags += ["-O"]
     if a.cmd == "check":
         flags += ["--crate-type=lib"]
-    binary = (getattr(a, "output", None) or out / ("tests" if a.cmd == "test" else "preview")).resolve()
+    binary = (getattr(a, "output", None) or out / ("compatibility" if a.compatibility else ("tests" if a.cmd == "test" else "preview"))).resolve()
     if str(binary) in crate.hashes or binary.is_relative_to(src) or binary in {
-            out / "preview.json", out / "preview.mir"}:
+            out / "preview.json", out / "compatibility.json", out / "preview.mir", out / "compatibility.mir"}:
         raise ValueError("refusing to overwrite source")
+    mir_path = out / (report["mode"] + ".mir")
     if a.mir:
-        report["mir"] = str(out / "preview.mir")
+        report["mir"] = str(mir_path)
     kind = "metadata" if a.cmd == "check" else "link"
     dest = out / "check.rmeta" if a.cmd == "check" else binary
     dest.parent.mkdir(exist_ok=True, parents=True)
@@ -127,7 +150,21 @@ def preview(a, rest, report):
         cmd = compiler + [str(entry), "--out-dir", tmp, "--emit=" + emit] + flags
         report.update(command=cmd, borrow_checker="polonius-next" if a.polonius else "rustc-default")
         try:
-            build = subprocess.run(cmd)
+            with tempfile.TemporaryFile() as errors:
+                build = subprocess.run(cmd, stderr=errors, env=env)
+                errors.seek(0)
+                diagnostic = errors.read()
+            if (build.returncode == 1 and a.edition is None and edition == "2024"
+                    and needs_older_patterns(diagnostic)):
+                log("Rust 2024 match ergonomics differ; retrying with Rust 2021")
+                report["edition"] = "2021"
+                report["edition_fallback"] = "match ergonomics"
+                cmd = ["--edition=2021" if f == "--edition=2024" else f for f in cmd]
+                report["command"] = cmd
+                build = subprocess.run(cmd, env=env)
+            elif diagnostic:
+                sys.stderr.buffer.write(diagnostic)
+                sys.stderr.flush()
         except FileNotFoundError:
             log(f"missing {compiler[0]}. Install Rust or specify --rustc")
             report["status"] = "unavailable"
@@ -137,11 +174,11 @@ def preview(a, rest, report):
             return 1 if build.returncode == 1 else 2
         os.replace(Path(tmp) / "artifact", dest)
         if a.mir:
-            os.replace(Path(tmp) / "preview.mir", out / "preview.mir")
+            os.replace(Path(tmp) / "preview.mir", mir_path)
     report.update(status="checked" if kind == "metadata" else "built",
                   build_s=round(time.perf_counter()-start, 6), artifact=str(dest))
-    _report(out / "preview.json", report)
-    log(report["status"], dest, f"({report['build_s']:.3f}s, preview only)")
+    _report(out / (report["mode"] + ".json"), report)
+    log(report["status"], dest, f"({report['build_s']:.3f}s, {report['mode']} only)")
     if a.cmd in ("run", "test"):
         code = subprocess.run([str(binary), *rest]).returncode
         report["exit_code"] = code
@@ -184,6 +221,8 @@ def main(argv=None):
     if a.proof_timeout is not None and a.proof_timeout <= 0:
         p.error("proof timeout must be positive")
     name = a.source.resolve().stem or "preview"
+    if getattr(a, "compatibility", False):
+        name += "-compatibility"
     a.out_dir = (a.out_dir or Path("target/rattlec") / name).resolve()
     proof_dir = (a.proof_dir or a.out_dir / "proof").resolve()
     if getattr(a, "output", None) and a.output.resolve().is_relative_to(proof_dir):
@@ -191,12 +230,14 @@ def main(argv=None):
     if a.out_dir.is_relative_to(proof_dir) or proof_dir.is_relative_to(a.out_dir / "src"):
         p.error("use separate directories for preview and proof outputs")
     unproved = getattr(a, "unproved", False)
-    if unproved and (a.strict or a.allow_unsafe or a.mir or a.release or a.polonius):
+    if getattr(a, "compatibility", False) and (a.strict or a.prove or unproved):
+        p.error("--compatibility cannot be combined with --strict, --prove or --unproved")
+    if unproved and (a.strict or a.allow_unsafe or a.mir or a.release or a.polonius or a.edition):
         p.error("upstream --unproved cannot apply preview checks, --release, --mir or --polonius")
     if getattr(a, "output", None) and a.output.resolve() in {
-            a.out_dir / "unproved.json", a.out_dir / "preview.json"}:
+            a.out_dir / "unproved.json", a.out_dir / "preview.json", a.out_dir / "compatibility.json"}:
         p.error("executable output must be separate from the build report")
-    mode = "unproved" if unproved else "preview"
+    mode = "unproved" if unproved else ("compatibility" if getattr(a, "compatibility", False) else "preview")
     report = {"mode": mode, "verified": False, "status": "running"}
     rc = 0
     try:
