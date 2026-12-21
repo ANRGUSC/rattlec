@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, campaign/differential, campaign2/integration]
-    paths: ['tools/batched.py', 'tools/corpus.py', 'tests/test_batched.py', '.github/workflows/batched.yml']
+    paths: ['rattlec/**', 'tools/batched.py', 'tools/corpus.py', 'tests/test_batched.py', '.github/workflows/batched.yml']
 permissions:
   contents: read
 jobs:

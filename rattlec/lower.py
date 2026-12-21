@@ -11,6 +11,7 @@ from .lexer import matching, tokenize
 from .runtime import adapt, needs_runtime
 from .tls import lower_tls
 from .named import erase_unused_named_impls
+from .pinvalue import lower_pin_values
 
 PROOF_DIRS = {"proofs", "lemmas", "specs"}
 INT = re.compile(r"[ui](?:8|16|32|64|128|size)\Z")
@@ -235,6 +236,7 @@ def lower(source: Path, *, allow_unsafe=False, strict=False, compatibility=False
             if path == root and not stage_local and not mods:
                 prepared = erase_unused_named_impls(prepared, syntax_filename, unit_notes)
             prepared = lower_tls(prepared, syntax_filename, unit_notes)
+            prepared = lower_pin_values(prepared, syntax_filename, unit_notes)
         erased, rows = erase(prepared, syntax_filename)
         for item in rows + unit_notes:
             if strict and item["status"] in ("proof-only", "unchecked"):

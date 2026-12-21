@@ -88,6 +88,26 @@ class NativeRuntimeTests(unittest.TestCase):
             if run:
                 return subprocess.run([binary], text=True, capture_output=True, timeout=10, cwd=d)
 
+    def test_shared_file_read_write_seek(self):
+        result = self.compile("""
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write, Seek, SeekFrom};
+use std::thread;
+fn main() {
+    let file = OpenOptions::new().read(true).write(true).create_new(true).open("shared").unwrap();
+    let mut reference = &file;
+    reference.write_all(b"abcdef").unwrap();
+    reference.seek(SeekFrom::Start(0)).unwrap();
+    thread::scope(|scope| scope.spawn(|| {
+        let mut borrowed = &file;
+        let mut bytes = [0; 6];
+        borrowed.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes,b"abcdef");
+    }).join());
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_logged_files_and_directory_entries(self):
         result = self.compile("""
 use std::fs::{File, OpenOptions};

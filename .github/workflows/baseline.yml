@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, campaign2/integration]
-    paths: ['tools/baseline.py', '.github/workflows/baseline.yml']
+    paths: ['rattlec/**', 'tools/baseline.py', '.github/workflows/baseline.yml']
 permissions:
   contents: read
 jobs:

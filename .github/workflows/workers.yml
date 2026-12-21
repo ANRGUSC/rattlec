@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, stateright, campaign2/integration]
-    paths: ['bridge/*.py', 'bridge/*.rt', 'bridge/*.rs', 'rattlec/extract.py', 'tools/compare_extraction.py', '.github/workflows/workers.yml']
+    paths: ['rattlec/**', 'bridge/*.py', 'bridge/*.rt', 'bridge/*.rs', 'rattlec/extract.py', 'tools/compare_extraction.py', '.github/workflows/workers.yml']
 permissions:
   contents: read
 jobs:

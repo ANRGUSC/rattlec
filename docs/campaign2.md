@@ -56,3 +56,20 @@ rounded floating point, and non-standard collection behavior. Host resolver
 errors and scheduler-dependent output may also differ. A future effort should
 prioritize supporting these semantics rather than suppressing diagnostics or
 changing the frozen corpus.
+
+A subsequent full local replay before the final shared-file fix measured
+346/463 guarded (74.73%) and 401/463 opt-in (86.61%). It identified a
+regression in `shared_files`: the wrapper lacked `Read` for shared `&File`.
+The regression was fixed by forwarding shared-reference Read, Write and Seek
+to the underlying host file. Both modes then matched the historical fixture
+exactly. The late pinned-value change also recovered `pins/function_values`
+in opt-in mode. Re-run the full paired measurement on the new commit before
+publishing any final percentage.
+
+The 95% target remains open. A promising way to avoid duplicating all of
+Rattle's type and layout rules is to investigate the pinned compiler's
+[`mir` and `interpret` phases](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/cli/src/arguments.rt),
+which expose MIR and an interpreter separately from proof checking. A typed
+MIR-based backend for supported guard instrumentation and state extraction
+would be a separate, clearly identified mode; using upstream unproved builds
+as a fallback would not count toward the independent preview goal.

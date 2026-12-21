@@ -7,6 +7,7 @@ from pathlib import Path
 from rattlec.lower import lower
 from rattlec.named import erase_unused_named_impls
 from rattlec.tls import lower_tls
+from rattlec.pinvalue import lower_pin_values
 
 
 class NamedImplCompatibility(unittest.TestCase):
@@ -82,3 +83,36 @@ fn main() {
             self.assertIn("static VALUE: u8 = 0;", compiled.units[Path("main.rs")])
             with self.assertRaisesRegex(ValueError, "thread-local needs a proof"):
                 lower(p, compatibility=True, strict=True)
+
+
+class PinnedValuesCompatibility(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("rustc"), "native Rust compiler required")
+    def test_read_only_pinned_receiver_and_parameter(self):
+        source = """struct Fixed(u8, std::marker::PhantomPinned);
+impl Fixed {
+    fn read(pin self) -> u8 { self.0 }
+}
+fn read(pin item: Fixed) -> u8 { item.0 }
+fn main() {
+    let f: fn(Fixed) -> u8 = Fixed::read;
+    assert_eq!(f(Fixed(7, std::marker::PhantomPinned)), 7);
+    assert_eq!(read(Fixed(2, std::marker::PhantomPinned)), 2);
+}"""
+        notes = []
+        rust = lower_pin_values(source, "main.rt", notes)
+        self.assertEqual(len(notes), 2)
+        self.assertNotIn("pin self", rust)
+        self.assertIn("pin!(self)", rust)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "main.rs"
+            p.write_text(rust)
+            exe = Path(d) / "program"
+            subprocess.run(["rustc", "--edition=2021", p, "-o", exe], check=True)
+            subprocess.run([exe], check=True)
+
+    def test_unsupported_use_not_flattened(self):
+        for source in ["fn f(pin x: T) -> T { x }",
+                       "impl T { fn f(pin self) { consume(self); } }",
+                       "items!(fn f(pin x: T) -> u8 { x.0 });"]:
+            with self.subTest(source=source):
+                self.assertEqual(lower_pin_values(source, "main.rt", []), source)

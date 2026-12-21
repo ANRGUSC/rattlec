@@ -636,6 +636,20 @@ pub mod __rattlec_std {
         impl Seek for File {
             fn seek(&mut self, position: SeekFrom) -> io::Result<u64> { self.host.seek(position) }
         }
+        // Rust and Rattle allow a shared reference to operate on a file's
+        // open-file description. Preserve that host capability through the wrapper.
+        impl Read for &File {
+            fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> { (&self.host).read(bytes) }
+            fn read_vectored(&mut self, bytes: &mut [io::IoSliceMut<'_>]) -> io::Result<usize> { (&self.host).read_vectored(bytes) }
+        }
+        impl Write for &File {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { (&self.host).write(bytes) }
+            fn write_vectored(&mut self, bytes: &[io::IoSlice<'_>]) -> io::Result<usize> { (&self.host).write_vectored(bytes) }
+            fn flush(&mut self) -> io::Result<()> { (&self.host).flush() }
+        }
+        impl Seek for &File {
+            fn seek(&mut self, position: SeekFrom) -> io::Result<u64> { (&self.host).seek(position) }
+        }
         impl FileExt for File {
             fn read_at(&self, bytes: &mut [u8], offset: u64) -> io::Result<usize> {
                 self.host.read_at(bytes, offset)
