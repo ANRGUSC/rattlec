@@ -5,6 +5,8 @@ Build a native preview, catch a bad precondition at the call, and run the
 official proof build on the original crate in parallel. **Only the official
 executable can carry a Rattle verdict.** This project is independent of Anthropic.
 
+[Measured tradeoffs](docs/comparison.md) · [Stateright branch](https://github.com/ANRGUSC/rattlec/tree/stateright) · [Replay the fairness examples](https://github.com/ANRGUSC/rattlec/blob/stateright/docs/stateright.md)
+
 ## First run
 
 Use x86-64 Linux, Python 3.11+, a linker and stable Rust. From a checkout, no
@@ -29,6 +31,7 @@ Install with `python3 -m pip install .` in a virtual environment to use
 | `rattlec build FILE -o PATH` | Native executable. Add `--mir` for rustc textual MIR or `--release` to optimize while preserving guards. |
 | `rattlec run FILE -- ARGS` | Run the preview as soon as it links. A byte returned by main is the process exit status. |
 | `rattlec test FILE` | Compile and execute a Rust test harness, including erased Rattle test bodies. |
+| `rattlec build FILE --unproved` | Use the upstream CLI without runtime contracts. Requires prepared library interfaces. Writes `unproved.json`. |
 | `rattlec prove FILE` | Request only the official proof build. |
 | `rattlec run FILE --prove` | Start both builds, run the preview without waiting for proof, then wait for the proof verdict. |
 

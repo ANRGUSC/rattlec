@@ -27,6 +27,7 @@ jobs:
       - name: Prepare upstream unproved interfaces and compare
         run: |
           (cd "$RATTLE_ROOT" && bazel build --jobs=2 --output_groups=code //library/{core,os,access,heap,global,alloc,std})
+          python3 -m rattlec run examples/increment.rt --unproved
           python3 -m tools.baseline
       - uses: actions/upload-artifact@v6
         if: always()

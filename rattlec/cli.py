@@ -13,7 +13,7 @@ import tempfile
 import time
 
 from .lower import lower
-from .proof import run_proof
+from .proof import Unavailable, build_unproved, run_proof
 
 
 def log(*args):
@@ -34,6 +34,9 @@ def parser():
         q = cmds.add_parser(cmd, help=help_text)
         q.add_argument("source", type=Path)
         q.add_argument("--out-dir", type=Path, help="default target/rattlec/<name>")
+        if cmd in ("build", "run"):
+            q.add_argument("--unproved", action="store_true",
+                           help="use upstream build --unproved with no preview guards")
         if cmd != "prove":
             if cmd != "check":
                 q.add_argument("-o", "--output", type=Path)
@@ -144,6 +147,30 @@ def preview(a, rest, report):
     return 0
 
 
+def official_preview(a, rest, report):
+    log("WARNING: upstream --unproved. No runtime contracts or memory safety guarantee")
+    dest = (a.output or a.out_dir / "unproved").resolve()
+    start = time.perf_counter()
+    try:
+        status, inputs, cmd = build_unproved(a.source, dest, compiler=a.compiler, rattle_root=a.rattle_root)
+    except Unavailable as err:
+        log(err)
+        report.update(status="unavailable", message=str(err))
+        return 2
+    report.update(command=cmd, inputs=inputs, build_s=round(time.perf_counter()-start, 6))
+    if status:
+        report["status"] = "rejected" if status == 1 else "compiler-error"
+        return 1 if status == 1 else 2
+    report.update(status="built", artifact=str(dest))
+    _report(a.out_dir / "unproved.json", report)
+    log("built", dest, f"({report['build_s']:.3f}s, upstream unproved)")
+    if a.cmd == "run":
+        code = subprocess.run([str(dest), *rest]).returncode
+        report["exit_code"] = code
+        return code if code >= 0 else 128 - code
+    return 0
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     sep = args.index("--") if "--" in args else len(args)
@@ -161,7 +188,14 @@ def main(argv=None):
         p.error("preview output must be outside the proof directory")
     if a.out_dir.is_relative_to(proof_dir) or proof_dir.is_relative_to(a.out_dir / "src"):
         p.error("use separate directories for preview and proof outputs")
-    report = {"mode": "preview", "verified": False, "status": "running"}
+    unproved = getattr(a, "unproved", False)
+    if unproved and (a.strict or a.allow_unsafe or a.mir or a.release or a.polonius):
+        p.error("upstream --unproved cannot apply preview checks, --release, --mir or --polonius")
+    if getattr(a, "output", None) and a.output.resolve() in {
+            a.out_dir / "unproved.json", a.out_dir / "preview.json"}:
+        p.error("executable output must be separate from the build report")
+    mode = "unproved" if unproved else "preview"
+    report = {"mode": mode, "verified": False, "status": "running"}
     rc = 0
     try:
         a.out_dir.mkdir(parents=True, exist_ok=True)
@@ -173,10 +207,10 @@ def main(argv=None):
                                     timeout=a.proof_timeout, rattle_root=a.rattle_root,
                                     upstream_target=a.upstream_target)
             if a.cmd != "prove":
-                path = a.out_dir / "preview.json"
+                path = a.out_dir / (mode + ".json")
                 _report(path, report)
                 try:
-                    rc = preview(a, rest, report)
+                    rc = (official_preview if unproved else preview)(a, rest, report)
                 except (ValueError, RecursionError) as exc:
                     log(exc)
                     report.update(status="rejected", message=str(exc))

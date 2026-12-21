@@ -1,0 +1,497 @@
+{
+  "pin": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "rows": [
+    {
+      "group": "first_programs",
+      "name": "bank.rt",
+      "preview": {
+        "ms": 6462.52,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 18.15,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "bowling_night.rt",
+      "unproved": {
+        "ms": 17.4,
+        "status": "built_only"
+      },
+      "preview": {
+        "ms": 412.69,
+        "status": "built_only"
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "dungeon_crawl.rt",
+      "preview": {
+        "ms": 219.29,
+        "status": "built_only"
+      },
+      "unproved": {
+        "ms": 16.05,
+        "status": "built_only"
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "fraction_arithmetic.rt",
+      "unproved": {
+        "ms": 16.99,
+        "status": "matched",
+        "exit": 0
+      },
+      "preview": {
+        "ms": 200.31,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "game_of_life.rt",
+      "preview": {
+        "ms": 222.06,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 19.76,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "grades.rt",
+      "unproved": {
+        "ms": 22.07,
+        "status": "matched",
+        "exit": 0
+      },
+      "preview": {
+        "ms": 272.78,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "grocery_receipt.rt",
+      "preview": {
+        "ms": 204.6,
+        "status": "built_only"
+      },
+      "unproved": {
+        "ms": 19.68,
+        "status": "built_only"
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "library_loans.rt",
+      "unproved": {
+        "ms": 19.8,
+        "status": "matched",
+        "exit": 0
+      },
+      "preview": {
+        "ms": 251.83,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "life.rt",
+      "preview": {
+        "ms": 166.51,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 17.8,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "lunar_lander.rt",
+      "unproved": {
+        "ms": 17.65,
+        "status": "matched",
+        "exit": 0
+      },
+      "preview": {
+        "ms": 210.05,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "matrix_product.rt",
+      "preview": {
+        "ms": 193.63,
+        "status": "built_only"
+      },
+      "unproved": {
+        "ms": 21.36,
+        "status": "built_only"
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "maze.rt",
+      "unproved": {
+        "ms": 18.77,
+        "status": "matched",
+        "exit": 0
+      },
+      "preview": {
+        "ms": 186.81,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "maze_solver.rt",
+      "preview": {
+        "ms": 189.9,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 17.74,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "meter_ring_buffer.rt",
+      "unproved": {
+        "ms": 16.89,
+        "status": "built_only"
+      },
+      "preview": {
+        "ms": 164.2,
+        "status": "built_only"
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "prime_explorer.rt",
+      "preview": {
+        "ms": 206.39,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 17.82,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "rpn.rt",
+      "unproved": {
+        "ms": 16.84,
+        "status": "matched",
+        "exit": 0
+      },
+      "preview": {
+        "ms": 296.35,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "search_tree.rt",
+      "preview": {
+        "ms": 176.5,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 17.66,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "sequences.rt",
+      "unproved": {
+        "ms": 18.68,
+        "status": "matched",
+        "exit": 0
+      },
+      "preview": {
+        "ms": 195.78,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "settings_parser.rt",
+      "preview": {
+        "ms": 183.8,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 17.84,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "shape_report.rt",
+      "unproved": {
+        "ms": 18.23,
+        "status": "matched",
+        "exit": 0
+      },
+      "preview": {
+        "ms": 181.42,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "shapes.rt",
+      "preview": {
+        "ms": 180.7,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 17.63,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "tic_tac_toe.rt",
+      "unproved": {
+        "ms": 17.64,
+        "status": "matched",
+        "exit": 0
+      },
+      "preview": {
+        "ms": 182.94,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "todo.rt",
+      "preview": {
+        "ms": 180.88,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 18.48,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "weekly_timesheet.rt",
+      "unproved": {
+        "ms": 17.07,
+        "status": "built_only"
+      },
+      "preview": {
+        "ms": 186.23,
+        "status": "built_only"
+      }
+    },
+    {
+      "group": "first_programs",
+      "name": "word_frequency.rt",
+      "preview": {
+        "ms": 190.34,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 25.0,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "programs",
+      "name": "hello.rt",
+      "unproved": {
+        "ms": 11.14,
+        "status": "matched",
+        "exit": 0
+      },
+      "preview": {
+        "ms": 322.12,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "programs",
+      "name": "importing.rt",
+      "preview": {
+        "ms": 129.54,
+        "status": "matched",
+        "exit": 42
+      },
+      "unproved": {
+        "ms": 8.64,
+        "status": "matched",
+        "exit": 42
+      }
+    },
+    {
+      "group": "programs",
+      "name": "never.rt",
+      "unproved": {
+        "ms": 8.49,
+        "status": "matched",
+        "exit": 7
+      },
+      "preview": {
+        "ms": 131.66,
+        "status": "matched",
+        "exit": 7
+      }
+    },
+    {
+      "group": "programs",
+      "name": "triples.rt",
+      "preview": {
+        "ms": 186.75,
+        "status": "matched",
+        "exit": 7
+      },
+      "unproved": {
+        "ms": 8.76,
+        "status": "matched",
+        "exit": 7
+      }
+    },
+    {
+      "group": "programs",
+      "name": "frugal.rt",
+      "unproved": {
+        "ms": 8.55,
+        "status": "matched",
+        "exit": 42
+      },
+      "preview": {
+        "ms": 167.89,
+        "status": "matched",
+        "exit": 42
+      }
+    },
+    {
+      "group": "programs",
+      "name": "forks.rt",
+      "preview": {
+        "ms": 293.27,
+        "status": "matched",
+        "exit": 3
+      },
+      "unproved": {
+        "ms": 11.07,
+        "status": "matched",
+        "exit": 3
+      }
+    },
+    {
+      "group": "programs",
+      "name": "macros.rt",
+      "unproved": {
+        "ms": 8.8,
+        "status": "matched",
+        "exit": 20
+      },
+      "preview": {
+        "ms": 219.88,
+        "status": "matched",
+        "exit": 20
+      }
+    },
+    {
+      "group": "programs",
+      "name": "mutex.rs",
+      "preview": {
+        "ms": 245.15,
+        "status": "matched",
+        "exit": 0
+      },
+      "unproved": {
+        "ms": 14.93,
+        "status": "matched",
+        "exit": 0
+      }
+    },
+    {
+      "group": "errors",
+      "name": "moved_where.rt",
+      "unproved": {
+        "ms": 6.94,
+        "status": "rejected",
+        "error": "error: this value may have been moved\n  --> /tmp/tmpys1cyajx/moved_where.rt:11:5\n   |\n11 |     eat(it);\n   |     ^^^^^^^\nnote: the move is at /tmp/tmpys1cyajx/moved_where.rt:10:18\n   |\n10 |     let _other = it;\n   |                  ^^\n\nerror: this value may have been moved\n  --> /tmp/tmpys1cyajx/moved_where.rt:16:23\n   |\n16 |         let _value = *it;\n   |                       ^^\nnote: the move is at /tmp/tmpys1cyajx/moved_where.rt:17:9\n   |\n17 |         eat(it);\n   |         ^^^^^^^\n\nerror: this value may have been moved\n  --> /tmp/tmpys1cyajx/moved_where.rt:17:9\n   |\n17 |         eat(it);\n   |         ^^^^^^^\n\nerror: this value may have been moved\n  --> /tmp/tmpys1cyajx/moved_where.rt:23:18\n   |\n23 |     let _again = it;\n   |                  ^^\nnote: the move is at /tmp/tmpys1cyajx/mo"
+      },
+      "preview": {
+        "ms": 1032.63,
+        "status": "rejected",
+        "error": "error[E0382]: use of moved value: `it`\n  --> /tmp/tmplavb4zr4/build/src/main.rs:11:9\n   |\n 6 | fn only_one_reaches(it: Box<u8>, early: bool) {\n   |                     -- move occurs because `it` has type `Box<u8>`, which does not implement the `Copy` trait\n...\n10 |     let _other = it;\n   |                  -- value moved here\n11 |     eat(it);\n   |         ^^ value used here after move\n   |\nhelp: consider cloning the value if the performance cost is acceptable\n   |\n10 |     let _other = it.clone();\n   |                    ++++++++\n\nerror[E0382]: use of moved value: `it`\n  --> /tmp/tmplavb4zr4/build/src/main.rs:16:22\n   |\n14 | fn in_an_earlier_turn(it: Box<u8>) {\n   |                       -- move occurs because `it` has type `Box<u8>`, which does not implement the `Copy` trait\n15 |     l"
+      }
+    },
+    {
+      "group": "errors",
+      "name": "downcasts.rs",
+      "preview": {
+        "ms": 269.65,
+        "status": "rejected",
+        "error": "error[E0597]: `byte` does not live long enough\n  --> /tmp/tmp9122krf6/build/src/main.rs:11:30\n   |\n10 |     let byte = 1u8;\n   |         ---- binding `byte` declared here\n11 |     let _erased: &dyn Any = &&byte;\n   |                             -^^^^^\n   |                             ||\n   |                             |borrowed value does not live long enough\n   |                             coercion requires that `byte` is borrowed for `'static`\n12 | }\n   | - `byte` dropped here while still borrowed\n\nerror: lifetime may not live long enough\n  --> /tmp/tmp9122krf6/build/src/main.rs:15:5\n   |\n14 | fn outlives_its_source(value: &dyn Any) -> Option<&'static u8> {\n   |                               - let's call the lifetime of this reference `'1`\n15 |     value.downcast_ref()\n   |     ^^^^^^^"
+      },
+      "unproved": {
+        "ms": 9.25,
+        "status": "rejected",
+        "error": "error: a borrowed value doesn't live long enough\n  --> /tmp/tmpbpr1n4p8/downcasts.rs:12:1\n   |\n12 | }\n   | ^\nnote: the borrow is at /tmp/tmpbpr1n4p8/downcasts.rs:11:30\n   |\n11 |     let _erased: &dyn Any = &&byte;\n   |                              ^^^^^\n\nerror: a lifetime may not live long enough\n  --> /tmp/tmpbpr1n4p8/downcasts.rs:15:5\n   |\n15 |     value.downcast_ref()\n   |     ^^^^^^^^^^^^^^^^^^^^\n\nerror: a lifetime may not live long enough\n  --> /tmp/tmpbpr1n4p8/downcasts.rs:19:5\n   |\n19 |     value.downcast_ref::<Cell<&'a u8>>().unwrap().set(byte);\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nerror: a lifetime may not live long enough\n  --> /tmp/tmpbpr1n4p8/downcasts.rs:23:5\n   |\n23 |     TypeId::of::<Option<&'a u8>>()\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nerro"
+      }
+    },
+    {
+      "group": "errors",
+      "name": "iteration.rt",
+      "unproved": {
+        "ms": 10.51,
+        "status": "rejected",
+        "error": "error: `RangeTo<i32>` doesn't implement `IntoIterator`\n --> /tmp/tmpq62rto6r/iteration.rt:7:14\n  |\n7 |     for _ in ..3 {}\n  |              ^^^\n\nerror: `RangeFrom<u8>` doesn't implement `DoubleEndedIterator<Item = u8>`\n  --> /tmp/tmpq62rto6r/iteration.rt:11:13\n   |\n11 |     (0u8..).rev();\n   |             ^^^\n\nerror: `Range<u64>` doesn't have the method `len` of `ExactSizeIterator`, since `u64` doesn't implement `CountedStep`\n  --> /tmp/tmpq62rto6r/iteration.rt:15:15\n   |\n15 |     (0..3u64).len()\n   |               ^^^\n\nerror: `Range<u8>` doesn't implement `Iterator<Item = &_>`\n  --> /tmp/tmpq62rto6r/iteration.rt:19:14\n   |\n19 |     (0..3u8).copied();\n   |              ^^^^^^\n\nerror: this pattern may not match\n  --> /tmp/tmpq62rto6r/iteration.rt:23:9\n   |\n23 |     for 1 in 0..3 {}\n   |    "
+      },
+      "preview": {
+        "ms": 993.17,
+        "status": "rejected",
+        "error": "error[E0277]: `RangeTo<{integer}>` is not an iterator\n --> /tmp/tmprq0iy9mp/build/src/main.rs:7:14\n  |\n7 |     for _ in ..3 {}\n  |              ^^^ if you meant to iterate until a value, add a starting value\n  |\n  = help: the trait `Iterator` is not implemented for `RangeTo<{integer}>`\n  = note: `..end` is a `RangeTo`, which cannot be iterated on; you might have meant to have a bounded `Range`: `0..end`\n  = note: required for `RangeTo<{integer}>` to implement `IntoIterator`\n\nerror[E0277]: the trait bound `std::ops::RangeFrom<u8>: DoubleEndedIterator` is not satisfied\n  --> /tmp/tmprq0iy9mp/build/src/main.rs:11:6\n   |\n11 |     (0u8..).rev();\n   |      ^^^^^  --- required by a bound introduced by this call\n   |      |\n   |      the trait `DoubleEndedIterator` is not implemented for `std::ops"
+      }
+    }
+  ]
+}

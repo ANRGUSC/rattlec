@@ -107,6 +107,15 @@ out.chmod(0o755)
         status = run_proof(self.src, self.out, compiler=self.compiler, unproved=True)
         self.assertEqual(status["status"], "unproved", Path(status["log"]).read_text())
         self.assertEqual(Path(status["binary"]).read_text(), "unproved build")
+        from rattlec.cli import main
+        self.fake_bazel()
+        rc = main(["build", str(self.src), "--unproved", "--prove", "--compiler",
+                   str(self.compiler), "--out-dir", str(self.out)])
+        self.assertEqual(rc, 0)
+        self.assertEqual((self.out / "unproved").read_text(), "unproved build")
+        self.assertFalse(json.loads((self.out / "unproved.json").read_text())["verified"])
+        self.assertEqual((self.out / "proof/proved").read_text(), "fixture")
+
 
     def test_failed_or_empty_build_cannot_reuse_binary(self):
         self.fake_bazel()

@@ -247,3 +247,24 @@ def run_proof(source, out_dir, *, compiler=None, timeout=None, unproved=False,
     result["elapsed_s"] = round(time.monotonic() - start, 3)
     _write(status, json.dumps(result, indent=2) + "\n")
     return result
+
+
+def build_unproved(source, output, *, compiler=None, rattle_root=None):
+    """Low-overhead official CLI path. No proof or executable contract checks."""
+    src, crate, name = _entry(source)
+    root, binary = _toolchain(compiler, rattle_root)
+    dest = Path(output).resolve()
+    if dest in (src, binary.resolve()):
+        raise ValueError("Refusing to overwrite a compiler input")
+    dest.parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        cmd, cwd, artifact = _plan(root, binary, src, crate, name, True, Path(tmp), False)
+        inputs = _source_hashes(src, crate, None)
+        if str(dest) in inputs:
+            raise ValueError("Refusing to overwrite a source file")
+        status = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL).returncode
+        if status == 0:
+            if not artifact.is_file() or not os.access(artifact, os.X_OK):
+                raise OSError("Official compiler produced no executable")
+            os.replace(artifact, dest)
+        return status, inputs, cmd
