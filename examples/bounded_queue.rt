@@ -1,0 +1,66 @@
+// Four producers and three consumers share a capacity-three FIFO channel.
+// Closing wakes all readers. Readers drain buffered items before exiting.
+use std::collections::VecDeque;
+use std::sync::{Condvar, Mutex};
+use std::thread;
+
+struct Queue {
+    state: Mutex<(VecDeque<u32>, bool)>,
+    readable: Condvar,
+    writable: Condvar,
+}
+
+impl Queue {
+    fn send(&self, value: u32) {
+        let mut state = self.writable.wait_while(self.state.lock(), |s| s.0.len() == 3 && !s.1);
+        assert!(!state.1);
+        state.0.push_back(value);
+        self.readable.notify_one();
+    }
+
+    fn recv(&self) -> Option<u32> {
+        let mut state = self.readable.wait_while(self.state.lock(), |s| s.0.is_empty() && !s.1);
+        let result = state.0.pop_front();
+        self.writable.notify_one();
+        result
+    }
+
+    fn close(&self) {
+        self.state.lock().1 = true;
+        self.readable.notify_all();
+        self.writable.notify_all();
+    }
+}
+
+fn main() {
+    let queue = Queue {
+        state: Mutex::new((VecDeque::new(), false)),
+        readable: Condvar::new(),
+        writable: Condvar::new(),
+    };
+    let seen = Mutex::new([false; 256]);
+    thread::scope(|workers| {
+        for _ in 0..3 {
+            workers.spawn(|| {
+                while let Some(value) = queue.recv() {
+                    let mut bits = seen.lock();
+                    assert!(!bits[value as usize]);
+                    bits[value as usize] = true;
+                }
+            });
+        }
+        let mut writers = Vec::new();
+        let channel = &queue;
+        for p in 0..4u32 {
+            writers.push(workers.spawn(move || {
+                for i in 0..64 { channel.send(64 * p + i); }
+            }));
+        }
+        for writer in writers { writer.join(); }
+        queue.close();
+    });
+    let received = seen.into_inner();
+    assert!(received.iter().all(|x| *x));
+    assert_eq!(queue.recv(), None);
+    println!("delivered={}", received.len());
+}

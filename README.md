@@ -30,6 +30,26 @@ Original rattlec code is [BSD-3-Clause](LICENSE). The bundled
 [upstream](fixtures/upstream/) and [embedded](fixtures/diverse/) samples
 retain their own licenses and notices. See [provenance](docs/corpus.md).
 
+## Compatibility and model checking
+
+The [upstream inventory](docs/inventory.md) found 620 entry points. The official
+compiler produced clean standalone runs for 463. With matching crate names,
+[268 of those 463 matched](https://github.com/ANRGUSC/rattlec/actions/runs/50843362011)
+(57.88%). The preview rejected 190, differed on three, timed out compiling one
+and produced a signal or stderr on one. The 157 other candidates lack a clean
+reference run. These figures describe a pinned corpus and toolchain.
+
+| Experiment | Result on the individual campaign branches |
+| --- | --- |
+| [Contract mutations](docs/guard-benchmark.md) | 200 faults caught and 200 clean controls across ten synthetic families |
+| [Differential testing](docs/batched.md) | 10,000 byte expressions agreed with upstream unproved execution and a Python reference |
+| [Worker interleavings](docs/stateright.md) | 25 two-worker programs at three bounds matched independent transition tables |
+| [Bounded queue](examples/bounded_queue.rt) | Four producers and three consumers delivered 256 distinct messages exactly once in native testing |
+
+These experiments have different denominators. The queue test samples real
+schedules. The graph checks exhaust bounded models of sequentially consistent
+atomics. Neither demonstrates general extraction of threaded Rattle programs.
+
 ## First run
 
 Use x86-64 Linux, Python 3.11+, a linker and stable Rust. From a checkout, no

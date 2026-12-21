@@ -59,7 +59,8 @@ the extraction against machine code.
 The extractor handles two workers in one scoped join, static SeqCst AtomicU32
 operations, worker-local loads, additions, CAS branches, simple helper calls,
 loops and bounded repetitions. A thread step is one shared operation, including
-a failed CAS. Each worker X has propositions `req_X` at a CAS, `grant_X` on
+a failed CAS. Both `swap` and `fetch_add` can bind the old value to a local in the
+same atomic step. Each worker X has propositions `req_X` at a CAS, `grant_X` on
 the step just after CAS success, and `done_X` on return. `acquire_X` labels a
 successful CAS. None of these names infer which variable represents a lock.
 Use them when the corresponding worker has a single relevant CAS site.
@@ -92,3 +93,45 @@ equivalence between generated binaries. The separate upstream
 [`rattle mir` command](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/cli/src/steps.rt)
 produces serialized MIR. Supporting that format would require a decoder and
 a transition semantics for relevant MIR operations.
+
+
+## Independent graph checks
+
+[Split increment](../examples/interleavings/split_pair.rt) reads X, then
+stores the increment in a separate operation. The other worker increments
+twice. With X initially zero and modulus four, one schedule loses both
+updates. The first worker reads zero, the second completes both increments,
+then the first stores one. Final X can be 1, 2 or 3. The [atomic
+variant](../examples/interleavings/ticket_pair.rt) always finishes with X = 3.
+
+The [25 programs](../examples/interleavings/) pair five worker routines
+(ticket allocation, split increment, CAS retry, lock acquisition, publication)
+with five interference routines (reset, paired increments, conditional claim,
+copy, endless churn). These are controlled combinations of ten routines.
+Some deliberately never terminate. **Compile only.**
+
+Run the graph checks with Python alone. The unittest suite adds a compile
+check for each file when rustc is installed.
+
+```sh
+python3 -m tools.check_graphs > /tmp/graph-matrix.csv
+diff -u evidence/graph-matrix.csv /tmp/graph-matrix.csv
+python3 -m unittest tests.test_graph_matrix tests.test_rmw -v
+```
+
+| Modulus | Graphs matched | Reachable states | Directed transitions |
+| --- | ---: | ---: | ---: |
+| 2 | 25/25 | 326 | 410 |
+| 4 | 25/25 | 446 | 586 |
+| 8 | 25/25 | 826 | 1,190 |
+
+The [reference model](../tools/check_graphs.py) uses handwritten transition
+tables selected by filename. It never consumes the lowered instructions.
+Starting at both roots, the checker follows each enabled worker, matching
+actions, shared words, proposition sets and destinations. It requires a
+one-to-one correspondence between reachable states, including back edges,
+independent of internal PC numbering. Any cutoff fails. The [CSV](../evidence/graph-matrix.csv)
+reports counts for reproduction. Counts alone cannot pass the comparison.
+
+This checks the finite SeqCst abstraction. It does not compare native
+machine behavior, validate source line numbers or model weak memory.

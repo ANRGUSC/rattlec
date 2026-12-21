@@ -1,0 +1,30 @@
+name: Paired runtime contracts
+on:
+  workflow_dispatch:
+  push:
+    branches: [campaign/guards, main]
+    paths: ['tools/guard_benchmark.py', 'tests/test_guard_benchmark.py', 'rattlec/**', 'fixtures/compatibility.py', '.github/workflows/guard-benchmark.yml']
+  pull_request:
+    paths: ['tools/guard_benchmark.py', 'tests/test_guard_benchmark.py', 'rattlec/**', 'fixtures/compatibility.py', '.github/workflows/guard-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest tests.test_guard_benchmark -v
+      - name: Run 200 matched pairs
+        run: |
+          ulimit -c 0
+          rustc -vV
+          python3 -m tools.guard_benchmark --jobs 2
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: guard-benchmark
+          path: target/guard-benchmark.json
+          if-no-files-found: error

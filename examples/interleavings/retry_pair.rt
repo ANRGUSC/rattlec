@@ -1,0 +1,28 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+
+static X: AtomicU32 = AtomicU32::new(0);
+static Y: AtomicU32 = AtomicU32::new(0);
+
+#[total]
+fn retry() {
+    loop {
+        let old = X.load(Ordering::SeqCst);
+        if X.compare_exchange(old, old + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            return;
+        }
+    }
+}
+
+#[total]
+fn pair() {
+    for _ in 0..2 {
+        X.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[total]
+fn main() -> u8 {
+    thread::join(|| retry(), || pair());
+    0
+}
