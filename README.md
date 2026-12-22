@@ -73,6 +73,13 @@ These experiments have different denominators. The queue test samples real
 schedules. The graph checks exhaust bounded models of sequentially consistent
 atomics. Neither demonstrates general extraction of threaded Rattle programs.
 
+## Experimental MIR backend
+
+[Build with the staged Rattle MIR backend](docs/mir.md) to try programs
+outside the native subset. The opt-in hybrid driver uses upstream MIR on
+native compatibility build rejection. It requires a prepared Rattle toolchain.
+Upstream-backed executions are reported separately and have no preview guards.
+
 ## First run
 
 Use x86-64 Linux, Python 3.11+, a linker and stable Rust. From a checkout, no

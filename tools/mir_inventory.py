@@ -1,11 +1,10 @@
 """Measure native compatibility with an explicit staged MIR backend on compile rejection."""
 import csv
 import json
-import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
-from rattlec.mir import compile_mir
+from rattlec.mir import hybrid
 from rattlec.proof import _toolchain, _plan, PIN
 from tools.inventory import invoke, inventory, outcome
 
@@ -18,19 +17,9 @@ def frozen():
 
 def measure(root, binary, path, work):
     source = root / path
-    exe = work / "native"
-    build = invoke([sys.executable, "-m", "rattlec", "build", source, "--compatibility",
-                    "--out-dir", work / "output", "-o", exe], Path.cwd(), 60, compile_step=True)
-    row = dict(path=path, native=build, backend="native")
-    if build.get("exit") == 1 and "Traceback (" not in build["stderr"]:
-        row["backend"] = "mir"
-        try:
-            exe = compile_mir(root, binary, source, work / "mir")
-            build = dict(exit=0, stderr="")
-        except ValueError as exc:
-            build = dict(exit=1, stderr=str(exc))
-        row["mir"] = json.loads((work / "mir/report.json").read_text())
-    row["preview"] = build
+    exe, row = hybrid(root, binary, source, work / "candidate", invoke)
+    row["path"] = path
+    build = row["preview"]
     if build.get("exit") == 0:
         d = work / "run"
         d.mkdir()

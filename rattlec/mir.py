@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import time
+import sys
 
 from .proof import LIBS, PIN, _toolchain, Unavailable
 
@@ -29,7 +30,7 @@ def stages(root, binary, source, directory):
 
 def compile_mir(root, binary, source, directory):
     directory.mkdir(parents=True, exist_ok=False)
-    report = dict(pin=PIN, verified=False, guards=False, backend="upstream-mir", stages=[])
+    report = dict(source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(), pin=PIN, verified=False, guards=False, backend="upstream-mir", stages=[])
     try:
         for cmd in stages(root, binary, source, directory):
             output = Path(cmd[5])
@@ -47,15 +48,60 @@ def compile_mir(root, binary, source, directory):
         (directory / "report.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
+def _invoke(cmd, cwd, seconds, *, compile_step):
+    result = subprocess.run(cmd, cwd=cwd, timeout=seconds)
+    return {"exit": result.returncode}
+
+
+def hybrid(root, binary, source, work, invoke=_invoke):
+    """Choose the backend before execution. Never retry a running program."""
+    work.mkdir(parents=True, exist_ok=False)
+    exe = work / "native"
+    report = dict(backend="native", verified=False, pin=PIN)
+    try:
+        native = invoke([sys.executable, "-m", "rattlec", "build", source, "--compatibility",
+                         "--out-dir", work / "output", "-o", exe], Path.cwd(), 60, compile_step=True)
+        report["native"] = native
+        metadata = work / "output" / "compatibility.json"
+        status = json.loads(metadata.read_text()).get("status") if metadata.exists() else None
+        if native.get("exit") == 1 and status == "rejected":
+            report["backend"] = "mir"
+            try:
+                exe = compile_mir(root, binary, source, work / "mir")
+                build = dict(exit=0, stderr="")
+            except ValueError as exc:
+                build = dict(exit=1, stderr=str(exc))
+            report["mir"] = json.loads((work / "mir/report.json").read_text())
+        else:
+            build = dict(native)
+            if native.get("exit") == 0 and (status != "built" or not exe.is_file()):
+                build = dict(exit=2, stderr="Missing native artifact or build metadata")
+        report["preview"] = build
+        if build.get("exit") == 0:
+            report["artifact"] = str(exe.relative_to(work))
+        return exe, report
+    finally:
+        (work / "hybrid.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--out-dir", type=Path, required=True, help="new artifact directory")
     parser.add_argument("--rattle-root", type=Path)
+    parser.add_argument("--hybrid", action="store_true", help="try unchecked native compatibility first")
     args = parser.parse_args(argv)
+    print("Trusted sources only. No proof verdict. MIR builds have no preview guards.", file=sys.stderr)
     try:
         root, binary = _toolchain(None, args.rattle_root)
-        print(compile_mir(root, binary, args.source.resolve(strict=True), args.out_dir.resolve()))
+        source, work = args.source.resolve(strict=True), args.out_dir.resolve()
+        if args.hybrid:
+            exe, report = hybrid(root, binary, source, work)
+            if report["preview"]["exit"]:
+                parser.error("Build failed. See hybrid.json")
+            print(exe)
+        else:
+            print(compile_mir(root, binary, source, work))
     except (Unavailable, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         parser.error(str(exc))
 
