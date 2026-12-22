@@ -174,13 +174,17 @@ class Parser:
             left = _binary(op, left, right)
         return left
 
-    def quantified(self, name: str, exists: bool) -> Value:
+    def quantified(self, name: str, exists: bool, *, typed=False) -> Value:
         # Require a syntactic finite domain. Do not guess bounds from a predicate.
         if (not name.isidentifier() or name in self.scope or name in self.bound or
                 name in {"_", "result", "true", "false", "length", "old", "pos", "get_or"}):
             raise ProofOnly("invalid or shadowing quantifier binder")
         if self.bound:
             raise ProofOnly("nested quantifier exceeds runtime budget")
+        if typed and self.peek() == "result":
+            return self.payload(name)
+        if typed:
+            self.expect(name)
         self.expect("<")
         limit = self.expression(5).typed("nat")
         self.expect("," if exists else "→")
@@ -196,6 +200,34 @@ class Parser:
                      f'::core::iter::Iterator::{method}(&mut (0u128..__rattlec_limit), '
                      f'|{var}| {predicate}) }}')
 
+    def payload(self, name: str) -> Value:
+        """Discharge a constructor implication by matching one natural witness."""
+        if not self.post or "result" not in self.scope:
+            raise ProofOnly("constructor implication requires a return value")
+        self.expect("result")
+        self.expect("≡")
+        constructor = self.take()
+        self.expect(name)
+        self.expect("→")
+        match = re.fullmatch(r"(?:(?:std|core)::(?:option|result)::)?(Option|Result)\s*<(.+)>",
+                             self.scope["result"].ty, re.S)
+        if not match:
+            raise ProofOnly("expected an Option or Result return type")
+        variants = ("Some",) if match[1] == "Option" else ("Ok", "Err")
+        fields = _parts(match[2])
+        if constructor not in variants or len(fields) != len(variants):
+            raise ProofOnly("constructor does not match return type")
+        integer = _INT.fullmatch(fields[variants.index(constructor)])
+        if not integer or integer[1] != "u":
+            raise ProofOnly("natural witness requires an unsigned integer payload")
+        self.quantifiers += 1
+        self.bound[name] = Value("nat", "(*__rattlec_witness as u128)")
+        predicate = self.expression().typed("bool")
+        del self.bound[name]
+        path = f"::core::{match[1].lower()}::{match[1]}::{constructor}"
+        return Value("bool", f'(match &__rattlec_result {{ {path}(__rattlec_witness) => '
+                     f'{predicate}, _ => true }})')
+
     def atom(self) -> Value:
         word = self.take()
         if word in {"∀", "∃"}:
@@ -205,8 +237,7 @@ class Parser:
                 name = self.take()
                 self.index += 3
                 self.expect("→")
-                self.expect(name)
-                return self.quantified(name, False)
+                return self.quantified(name, False, typed=True)
             value = self.expression()
             self.expect(")")
             return value
@@ -267,6 +298,8 @@ class Parser:
             self.take()
             part = self.take()
             if part == "len":
+                if length:
+                    raise ProofOnly("duplicate length projection")
                 self.expect("(")
                 self.expect(")")
                 length = True
@@ -291,6 +324,8 @@ class Parser:
             else:
                 raise ProofOnly(f"unsupported projection .{part}")
         if self.peek() == "[":
+            if old:
+                raise ProofOnly("use a sequence projection such as x.old[i]")
             if length:
                 raise ProofOnly("length of indexed value is unsupported")
             self.take()

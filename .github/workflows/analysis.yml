@@ -1,7 +1,7 @@
 name: MIR analysis
 on:
   push:
-    branches: [campaign4/integration]
+    branches: [main, campaign4/integration]
   workflow_dispatch:
 permissions:
   contents: read
