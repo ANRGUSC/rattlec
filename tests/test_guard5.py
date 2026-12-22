@@ -38,6 +38,9 @@ fn probe(xs: Vec<u8>, index: usize) -> u8
 fn limit(n: u128)
     requires { ∀ i < n → i < n }
 {}
+fn power(k: u128)
+    requires { 0x1_0000 == 2 ^ 16 × 2 ^ k < 2 ^ usize_bits }
+{}
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("input") => bump(&mut [0,255], false),
@@ -51,6 +54,8 @@ fn main() {
         Some("err") => { let _ = either(Err(2)); },
         Some("index") => { probe(vec![1], 1); },
         Some("snapshot") => { probe(vec![1; 65537], 0); },
+        Some("pow") => power(128),
+        Some("exponent") => power(1 << 32),
         Some("limit") => limit(65537),
         _ => {
             bump(&mut [], false);
@@ -63,6 +68,7 @@ fn main() {
             assert_eq!(either(Err(1)), Err(1));
             assert_eq!(probe(vec![5, 6], 0), 5);
             limit(65536);
+            power(3);
         }
     }
 }
@@ -97,6 +103,9 @@ class GuardTests(unittest.TestCase):
                 "ensures { xs.old[0] == 1; panic!() }",
                 "ensures { xs.old[0] == 1 × xs.new[0] }",
                 "requires { old(x) == 1 }",
+                "requires { 0x1__2 == x }",
+                "requires { 0x100000000000000000000000000000000 == x }",
+                "requires { 2 ^ -1 == 1 }",
                 "invariant { xs.new[0] == 0 }",
                 "invariant { result == 1 }",
                 "invariant { y == 2 }",
@@ -136,6 +145,8 @@ class GuardTests(unittest.TestCase):
                 ("err", "ensures failed at line 21"),
                 ("index", "index out of bounds at line 24"),
                 ("snapshot", "snapshot limit exceeded at line 24"),
+                ("pow", "contract arithmetic out of range"),
+                ("exponent", "contract exponent out of range"),
                 ("limit", "quantifier limit exceeded at line 27"),
             ]:
                 with self.subTest(mutation=mutation):

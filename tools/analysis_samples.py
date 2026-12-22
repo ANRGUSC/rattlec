@@ -3,6 +3,7 @@ from pathlib import Path
 
 from rattlec.analyze import build
 from rattlec.proof import _toolchain
+from tools.mir_matrix import run
 from tools.check_graphs import PAIRS, source
 
 
@@ -19,6 +20,7 @@ def main():
                     len(site["candidate_functions"]) != 1 for site in result["source_sites"]):
                 raise ValueError("missing increment contract metadata or function")
         print(path.name, result["artifact_sha256"], flush=True)
+    run(out, root, binary)
 
 
 if __name__ == "__main__":

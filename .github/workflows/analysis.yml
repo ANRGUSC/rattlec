@@ -29,6 +29,7 @@ jobs:
       - name: Validate real artifacts and replay SRTL witnesses
         run: |
           RATTLEC_MIR_SAMPLES=target/analysis python3 -m unittest discover -s tests -p 'test_mir4*.py' -v
+          RATTLEC_MIR_SAMPLES=target/analysis python3 -m unittest discover -s tests -p 'test_graph5*.py' -v
           cargo build --locked --manifest-path model-checker/Cargo.toml
           python3 -m tools.check_demos --mir-samples target/analysis
       - uses: actions/upload-artifact@v6

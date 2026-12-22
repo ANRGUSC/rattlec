@@ -7,6 +7,7 @@ used reads. A CAS has two distinct continuations. No source is consulted.
 from __future__ import annotations
 
 from .atomic_ir import MAX_STEPS, Machine
+from .mir_codec import COMPILER
 
 
 def item(path):
@@ -58,7 +59,9 @@ def statics(analysis):
         if decl["declaration"]["kind"] != "Static":
             continue
         static, = unpack(decl["declaration"], "Static")
-        if decl["name"].endswith("::__default_allocator::HEAP"):
+        # Compiler-generated constants for other functions do not participate.
+        # StaticPointer below rejects references outside the word map.
+        if not static["writable"]:
             continue
         terms = static["terms"]
         kind, params = named(static["ty"], terms)
@@ -90,6 +93,12 @@ def copies(tree):
     elif isinstance(tree, list):
         for field in tree:
             yield from copies(field)
+
+
+def mentions(value, register):
+    if isinstance(value, tuple):
+        return any(mentions(part, register) for part in value)
+    return value == register
 
 
 def word(value):
@@ -125,6 +134,8 @@ class Worker:
         self.steps = 0
 
     def run(self, name):
+        require(self.fn["has_body"] and not self.fn["generics"]["parameter_count"],
+                "expected a concrete MIR worker body")
         require(not self.fn["parameters"], "worker parameters are unsupported")
         pc = self.fn["entry"]
         try:
@@ -153,6 +164,7 @@ class Worker:
     def assign(self, rhs, env):
         kind, args = rhs["kind"], rhs["args"]
         if kind == "StaticPointer":
+            require(args[0] in self.words, f"unsupported static reference {args[0]}")
             return ("static", self.words[args[0]][0])
         if kind == "AddressOf":
             place, = args
@@ -255,7 +267,7 @@ class Worker:
                     if op != "store" and slot in self.used:
                         cmd["dest"] = f"r{pc}"
                         for other in self.live[after] - {slot}:
-                            require(repr(cmd["dest"]) not in repr(env.get(other)),
+                            require(not mentions(env.get(other), cmd["dest"]),
                                     "loop-carried read alias")
                         env[slot] = cmd["dest"]
                     else:
@@ -292,15 +304,27 @@ class Worker:
         return index
 
 
+def straight_line(fn):
+    nodes = fn["nodes"]
+    require(fn["has_body"] and nodes and fn["entry"] == 0, "expected a body")
+    for i, n in enumerate(nodes):
+        last = i == len(nodes) - 1
+        require(n["successors"] == ([] if last else [i + 1]) and
+                (n["kind"] == "Return") == last, "expected straight-line MIR")
+    return nodes
+
+
 def joined(analysis):
     """Follow the join operands through FnOnce witnesses to worker bodies."""
     functions = {f["id"]: f for f in analysis["functions"]}
     declarations = {d["id"]: d["declaration"] for d in analysis["declarations"]}
-    main, = [f for f in functions.values() if f["name"].endswith("::main")]
+    crate, = {row["crate"] for row in analysis["own"]}
+    main = functions[item(crate + "::main")]
+    require(main["name"] == crate + "::main", "expected root main")
     terms = main["generics"]["terms"]
     closures = {}
     workers = []
-    for n in main["nodes"]:
+    for n in straight_line(main):
         if n["kind"] == "Assign":
             slot, rhs = n["args"]
             if rhs["kind"] == "Operand":
@@ -325,7 +349,10 @@ def joined(analysis):
                 impl, = unpack(declarations[impl_id], "Impl")
                 method, = impl["methods"]
                 closure = functions[method["function"]]
-                call, ret = closure["nodes"]
+                closure_type, _ = unpack(terms[ty], "Named")
+                owner, _ = unpack(impl["generics"]["terms"][impl["parts"][0]], "Named")
+                require(owner == closure_type, "closure witness mismatch")
+                call, ret = straight_line(closure)
                 require(call["kind"] == "Call" and ret["kind"] == "Return"
                         and not call["args"][2], "expected a zero-argument worker call")
                 workers.append(functions[call["callee"]]["name"].split("::")[-1])
@@ -335,7 +362,10 @@ def joined(analysis):
 
 
 def lower_mir(analysis, workers=None):
-    require(analysis["compiler"] == "178810e5606b0129", "unsupported Rattle MIR compiler")
+    require(analysis["compiler"] == COMPILER, "unsupported Rattle MIR compiler")
+    for table in ("functions", "declarations"):
+        ids = [x["id"] for x in analysis[table]]
+        require(len(ids) == len(set(ids)), f"duplicate MIR IDs in {table}")
     try:
         return _lower(analysis, joined(analysis) if workers is None else workers)
     except (KeyError, IndexError, TypeError, RecursionError) as exc:

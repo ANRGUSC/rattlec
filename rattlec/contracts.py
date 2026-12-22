@@ -57,11 +57,11 @@ def _scope(params: str) -> dict[str, Binding]:
 _LEVELS = [
     ("→", "=>"), ("⊎", "||", "∨"), ("×", "&&", "∧"),
     ("≡", "==", "≠", "!=", "<", ">", "≤", "≥", "<=", ">="),
-    ("+", "-"), ("*", "/", "%"),
+    ("+", "-"), ("*", "/", "%"), ("^",),
 ]
 _PREC = {op: i for i, level in enumerate(_LEVELS, 1) for op in level}
 _TOKEN = re.compile(
-    r"\s+|«[A-Za-z_]\w*»|[A-Za-z_]\w*|[0-9]+|==|=>|!=|<=|>=|&&|\|\||"
+    r"\s+|«[A-Za-z_]\w*»|[A-Za-z_]\w*|0x[0-9A-Fa-f]+(?:_[0-9A-Fa-f]+)*|[0-9]+|\^|==|=>|!=|<=|>=|&&|\|\||"
     r"[≡≠≤≥<>+*/%\-]ℤ?|[().!¬⊤⊥×∧⊎∨→:ℕ∀∃,\[\]]"
 )
 _REF = re.compile(r"&\s*(?:'\w+\s+)?(mut\s+)?(.*)", re.S)
@@ -104,6 +104,13 @@ def _binary(op: str, a: Value, b: Value) -> Value:
         return Value("bool", f"({left} {cmp} {right})")
     if kind not in _CAST:
         raise ProofOnly("arithmetic needs integer arguments")
+    if op == "^":
+        if kind != "nat":
+            raise ProofOnly("power requires natural operands")
+        exponent = (f'<::core::primitive::u32 as ::core::convert::TryFrom<u128>>::try_from({right})'
+                    f'.expect("rattlec: contract exponent out of range")')
+        return Value(kind, f'({left}).checked_pow({exponent})'
+                     f'.expect("rattlec: contract arithmetic out of range")')
     if op == "-" and kind == "nat":
         return Value(kind, f"({left}).saturating_sub({right})")
     method = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "rem"}[op]
@@ -170,7 +177,7 @@ class Parser:
         left = self.atom()
         while (prec := _PREC.get(self.peek().rstrip("ℤ"), 0)) >= minimum:
             op = self.take()
-            right = self.expression(prec if prec == 1 else prec + 1)
+            right = self.expression(prec if prec == 1 or op == "^" else prec + 1)
             left = _binary(op, left, right)
         return left
 
@@ -256,12 +263,19 @@ class Parser:
             if not n.isdecimal() or len(n) > 39 or int(n) >= 1 << 127:
                 raise ProofOnly("pos needs a nonnegative i128 constant")
             return Value("int", f"{int(n)}i128")
+        if word.startswith("0x"):
+            digits = word[2:].replace("_", "")
+            if len(digits) > 32:
+                raise ProofOnly("hexadecimal constant exceeds 128 bits")
+            return Value("literal", str(int(digits, 16)))
         if word.isdecimal():
             if len(word) > 39:
                 raise ProofOnly("integer constant exceeds 128 bits")
             return Value("literal", str(int(word)))
         if word in self.bound:
             return self.bound[word]
+        if word == "usize_bits" and word not in self.scope:
+            return Value("nat", "(::core::primitive::usize::BITS as u128)")
         if word == "old" and self.peek() == "(":
             self.take()
             value = self.variable(self.take(), old=True)
