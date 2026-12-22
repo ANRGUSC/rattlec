@@ -1,9 +1,22 @@
 name: Upstream inventory
 on:
   workflow_dispatch:
+    inputs:
+      compatibility:
+        description: Also measure unchecked trusted-code compatibility
+        type: boolean
+        default: false
+      guarded_minimum:
+        description: Optional exact guarded frozen match gate (0 disables)
+        type: number
+        default: 0
+      compatibility_minimum:
+        description: Optional exact compatibility frozen match gate (0 disables)
+        type: number
+        default: 0
   push:
-    branches: [campaign/coverage, campaign/integration, main]
-    paths: ['rattlec/**', 'tools/inventory.py', 'tests/test_inventory.py', '.github/workflows/inventory.yml']
+    branches: [campaign/coverage, campaign/integration, campaign2/integration, main]
+    paths: ['rattlec/**', 'tools/inventory.py', 'tests/test_inventory.py', 'tests/test_dialect.py', '.github/workflows/inventory.yml']
 permissions:
   contents: read
 jobs:
@@ -14,7 +27,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: python3 -m unittest -v tests.test_inventory
+      - run: python3 -m unittest -v tests.test_inventory tests.test_dialect
       - uses: CS21B043/setup-rattle@243b80176b64ddf5616130a495b682075519e625
         with:
           cache-proofs: 'false'
@@ -29,7 +42,23 @@ jobs:
         run: |
           python3 -m tools.inventory "$RATTLE_ROOT"
           (cd "$RATTLE_ROOT" && bazel build --jobs=2 --output_groups=code //library/{core,os,access,heap,global,alloc,std})
-          python3 -m tools.inventory "$RATTLE_ROOT" --measure
+          # Keep the original exact score in every run. The explicit
+          # campaign compatibility experiment runs only on this disposable VM.
+          options=()
+          if [[ "$COMPATIBILITY" == "true" || "$GITHUB_REF" == refs/heads/campaign2/* ]]; then
+            options+=(--compatibility --repeat 3)
+          fi
+          if [[ "${GUARDED_MINIMUM:-0}" != "0" ]]; then
+            options+=(--require-frozen-matches "$GUARDED_MINIMUM")
+          fi
+          if [[ "${COMPATIBILITY_MINIMUM:-0}" != "0" ]]; then
+            options+=(--require-compatibility-frozen-matches "$COMPATIBILITY_MINIMUM")
+          fi
+          python3 -m tools.inventory "$RATTLE_ROOT" --measure "${options[@]}"
+        env:
+          COMPATIBILITY: ${{ inputs.compatibility }}
+          GUARDED_MINIMUM: ${{ inputs.guarded_minimum }}
+          COMPATIBILITY_MINIMUM: ${{ inputs.compatibility_minimum }}
       - uses: actions/upload-artifact@v6
         if: always()
         with:

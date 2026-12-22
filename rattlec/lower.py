@@ -9,6 +9,9 @@ import re
 from .frontend import erase
 from .lexer import matching, tokenize
 from .runtime import adapt, needs_runtime
+from .tls import lower_tls
+from .named import erase_unused_named_impls
+from .pinvalue import lower_pin_values
 
 PROOF_DIRS = {"proofs", "lemmas", "specs"}
 INT = re.compile(r"[ui](?:8|16|32|64|128|size)\Z")
@@ -37,7 +40,11 @@ def entrypoint(source: Path) -> Path:
                 break
     if not source.is_file() or source.suffix not in (".rt", ".rs"):
         raise ValueError(f"expected .rt, .rs or crate directory, got {source}")
-    if PROOF_DIRS.intersection(source.resolve().parts):
+    # A crate may itself be named proofs/specs. A conventional src/ tree
+    # starts its runtime source namespace; reject proof directories inside it.
+    parts = source.resolve().parts
+    runtime = max((i for i, part in enumerate(parts) if part == "src"), default=-1)
+    if PROOF_DIRS.intersection(parts[runtime + 1:]):
         raise ValueError("proof and spec directories cannot be compiled as runtime source")
     return source.resolve()
 
@@ -94,7 +101,7 @@ def _operand(tokens, pairs, i):
     raise ValueError("missing operand before checked cast")
 
 
-def _prepare(src, filename, allowed, notes):
+def _prepare(src, filename, allowed, notes, *, compatibility=False):
     tokens = tokenize(src, filename, rattle=filename.endswith(".rt"))
     pairs = matching(tokens, filename)
     words = [t.text.removeprefix("r#") for t in tokens]
@@ -102,6 +109,7 @@ def _prepare(src, filename, allowed, notes):
         words[i:i+8] == ["#", "!", "[", "dialect", "(", "Rust", ")", "]"]
         for i,x in enumerate(words) if x == "#")
     mods, edits = [], []
+    float_lines = set()
     for i, token in enumerate(tokens):
         w = words[i]
         loc = f"{filename}:{token.line}"
@@ -113,11 +121,24 @@ def _prepare(src, filename, allowed, notes):
                 raise ValueError(f"{loc}: unsafe operation or impl needs a proof. "
                                  "Use --allow-unsafe only for trusted, unchecked previews")
             notes.append(dict(line=token.line, kind="unsafe", text=w, status="unchecked"))
-        if (w in {"include", "include_bytes", "include_str"} and nxt == "!") or (
-                w == "path" and nxt == "=" and i and words[i-1] in ("[", ",")):
+        if w in {"include", "include_bytes", "include_str"} and nxt == "!":
             raise ValueError(f"{loc}: external includes and path overrides are unsupported")
+        if w == "path" and nxt == "=" and i and words[i-1] in ("[", ","):
+            # Only literal relative paths, and only in explicit compatibility.
+            # Rust resolves these against the staged source tree, never the
+            # upstream workspace. Do not permit parent traversal or escapes.
+            raw = words[i+2] if i+2 < len(words) else ""
+            target = raw[1:-1]
+            if (not compatibility or not re.fullmatch(r'"[a-zA-Z0-9_./ -]+"', raw)
+                    or target.startswith("/") or ".." in Path(target).parts
+                    or PROOF_DIRS.intersection(Path(target).parts)):
+                raise ValueError(f"{loc}: external includes and path overrides are unsupported")
+            notes.append(dict(line=token.line, kind="module-path", text=target, status="unchecked",
+                              reason="compatibility stages relative local module files for rustc"))
         if w == "mod" and i+2 < len(words) and words[i+2] == ";":
-            if not nxt.isidentifier() or nxt in PROOF_DIRS:
+            if nxt in PROOF_DIRS:
+                raise ValueError(f"{loc}: disallowed runtime module {nxt}")
+            if not nxt.isidentifier():
                 raise ValueError(f"{loc}: disallowed runtime module {nxt}")
             mods.append(nxt)
         if rust:
@@ -126,15 +147,34 @@ def _prepare(src, filename, allowed, notes):
                 (re.search(r"f(?:32|64)$|^[0-9_]+[eE]", w) or
                  nxt == "." and i+2 < len(tokens) and tokens[i+2].kind == "number"
                  and not (i and words[i-1] == "."))):
-            raise ValueError(f"{loc}: floating point requires a non-NaN proof or Rust dialect")
+            if not compatibility:
+                raise ValueError(f"{loc}: floating point requires a non-NaN proof or Rust dialect")
+            if token.line not in float_lines:
+                notes.append(dict(line=token.line, kind="float", text=w, status="unchecked",
+                                  reason="compatibility uses native floating point without a non-NaN proof"))
+                float_lines.add(token.line)
         if w == "as" and INT.fullmatch(nxt):
+            if compatibility:
+                notes.append(dict(line=token.line, kind="cast", text=nxt, status="unchecked",
+                                  reason="compatibility uses native casts instead of checked casts"))
+                continue
             try:
                 start = tokens[_operand(tokens, pairs, i)].start
             except ValueError as err:
                 raise ValueError(f"{loc}: {err}") from None
-            if edits and start < edits[-1][1]:
-                raise ValueError(f"{loc}: split nested checked casts into local bindings")
+            # Nested casts are evaluated once, inside-out. A cast chain's
+            # immediate operand is the preceding cast, not its type name.
+            if edits and i and edits[-1][1] == tokens[i-1].end and start >= edits[-1][0]:
+                start = edits[-1][0]
             expr = src[start:token.start]
+            enclosed = []
+            while edits and start < edits[-1][1]:
+                a, b, replacement = edits.pop()
+                if a < start or b > token.start:
+                    raise ValueError(f"{loc}: parenthesize overlapping checked casts")
+                enclosed.append((a, b, replacement))
+            for a, b, replacement in enclosed:
+                expr = expr[:a - start] + replacement + expr[b - start:]
             code = (f'(<::core::primitive::{nxt} as ::core::convert::TryFrom<_>>::try_from('
                     f'{expr}).expect("rattlec: cast to {nxt} failed at line {token.line}"))')
             edits.append((start, tokens[i+1].end, code))
@@ -149,10 +189,36 @@ def _prepare(src, filename, allowed, notes):
     return src, rust, mods
 
 
-def lower(source: Path, *, allow_unsafe=False, strict=False) -> Crate:
+def lower(source: Path, *, allow_unsafe=False, strict=False, compatibility=False) -> Crate:
     root = entrypoint(source)
     files, hashes, notes = {}, {}, []
     pending = [(root, Path("main.rs"), root.parent)]
+    # Rust module macros and path attributes are resolved after expansion. In
+    # explicit compatibility, allow rustc to do that within a staged local tree.
+    # Do not follow links, traverse proof directories, or stage non-source data
+    # (except literal #[path] source files under an alternate extension).
+    root_text = root.read_text(encoding="utf8")
+    stage_local = compatibility and root.suffix == ".rs" and (
+        re.search(r"\bpath\s*=", root_text) or
+        ("macro_rules!" in root_text and re.search(r"\bmod\s+", root_text)))
+    if stage_local:
+        for p in root.parent.rglob("*"):
+            if p == root or not p.is_file() or p.is_symlink():
+                continue
+            rel = p.relative_to(root.parent)
+            if PROOF_DIRS.intersection(rel.parts) or not p.resolve().is_relative_to(root.parent):
+                continue
+            if any(parent.is_symlink() for parent in p.parents if parent.is_relative_to(root.parent)):
+                continue
+            if p.suffix in (".rt", ".rs", ".in"):
+                dest = rel.with_suffix(".rs") if p.suffix == ".rt" else rel
+                if dest == Path("main.rs") or any(item[1] == dest for item in pending):
+                    raise ValueError(f"ambiguous staged module {dest}")
+                pending.append((p, dest, p.parent))
+        notes.append(dict(line=1, kind="module-graph", text="local source tree", status="unchecked",
+                          reason="compatibility lets rustc resolve expanded local modules", file=str(root)))
+        if strict:
+            raise ValueError(f"{root}:1: module-graph needs a proof")
     while pending:
         path, dest, base = pending.pop()
         if path.is_symlink() or not path.resolve().is_relative_to(root.parent):
@@ -163,14 +229,21 @@ def lower(source: Path, *, allow_unsafe=False, strict=False) -> Crate:
         filename = str(path)
         hashes[filename] = sha256(data).hexdigest()
         unit_notes = []
-        prepared, rust, mods = _prepare(data.decode("utf8"), filename, allow_unsafe, unit_notes)
-        erased, rows = erase(prepared, filename)
+        syntax_filename = filename + ".rs" if path.suffix == ".in" else filename
+        prepared, rust, mods = _prepare(data.decode("utf8"), syntax_filename, allow_unsafe, unit_notes,
+                                         compatibility=compatibility)
+        if compatibility:
+            if path == root and not stage_local and not mods:
+                prepared = erase_unused_named_impls(prepared, syntax_filename, unit_notes)
+            prepared = lower_tls(prepared, syntax_filename, unit_notes)
+            prepared = lower_pin_values(prepared, syntax_filename, unit_notes)
+        erased, rows = erase(prepared, syntax_filename)
         for item in rows + unit_notes:
             if strict and item["status"] in ("proof-only", "unchecked"):
                 raise ValueError(f"{filename}:{item['line']}: {item['kind']} needs a proof")
             notes.append(dict(item, file=filename))
         files[dest] = erased, rust
-        for name in mods:
+        for name in (() if stage_local else mods):
             candidates = [p.with_suffix(ext) for p in (base/name, base/name/"mod")
                           for ext in (".rt", ".rs") if p.with_suffix(ext).is_file()]
             if len(candidates) != 1:

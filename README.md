@@ -26,7 +26,7 @@ python3 -m unittest tests.test_graph_matrix.GraphMatrix.test_split_increment_can
 This test uses the built-in graph explorer with sequentially consistent atomics
 and arithmetic modulo four. For temporal properties and replay, try the
 [Stateright examples](docs/stateright.md). For explicit models you can also
-use the [Rattle frontend branch](https://github.com/ANRGUSC/stateright-frontends/tree/frontend/rattle/rattle)
+use the [experimental Rattle frontend in Stateright-frontends](https://github.com/ANRGUSC/stateright-frontends/tree/main/rattle)
 with the official unproved compiler alone.
 
 ## When should a team enable checks?
@@ -55,11 +55,12 @@ retain their own licenses and notices. See [provenance](docs/corpus.md).
 ## Compatibility and model checking
 
 The [upstream inventory](docs/inventory.md) found 620 entry points. The official
-compiler produced clean standalone runs for 463. With matching crate names,
-[268 of those 463 matched](https://github.com/ANRGUSC/rattlec/actions/runs/50843362011)
-(57.88%). The preview rejected 190, differed on three, timed out compiling one
+compiler produced clean standalone runs for 463. At the end of the first compatibility campaign, 293 of those 463 matched
+(63.28%). The preview rejected 164, differed on four, timed out compiling one
 and produced a signal or stderr on one. The 157 other candidates lack a clean
-reference run. These figures describe a pinned corpus and toolchain.
+reference run. These figures describe a pinned corpus and toolchain. The
+[second campaign](docs/campaign2.md) targets 440/463 without changing the
+historical denominator.
 
 | Experiment | Result on the individual campaign branches |
 | --- | --- |
@@ -158,3 +159,21 @@ then run `python3 -m tools.compare` for the same-source comparison.
 bootstrap of upstream, checks its digest, and builds library interfaces from
 the pinned checkout. Both build paths use the same source revision. Review
 the trust assumptions before relying on any result.
+
+### Experimental unchecked native compatibility
+
+Use `--compatibility` only for trusted code on a disposable environment. It
+enables unsafe source, native casts and floating point without non-NaN proof,
+and may enable unstable Rust features in the generated crate. No safety or proof
+claim applies. It does not use the upstream compiler as a fallback. It cannot
+be combined with `--strict`, `--prove`, or `--unproved`, and its build report
+is `compatibility.json`, separate from `preview.json`. The [inventory
+documentation](docs/inventory.md#explicit-experimental-native-compatibility)
+describes its separately reported score.
+
+The backend uses Rust edition 2024 by default to reflect Rattle's dialect
+temporary lifetimes and let chains. It selects 2021 for unescaped `gen` names
+or retries when rustc specifically rejects older implicit-reference pattern
+bindings. This is an approximation of mixed Rattle dialect semantics, not a
+full edition emulator. Use `--edition 2021` or `--edition 2024` to override
+that choice; the actual edition is recorded in the build report.

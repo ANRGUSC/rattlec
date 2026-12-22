@@ -2,8 +2,8 @@ name: Native CLI baseline
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: ['tools/baseline.py', '.github/workflows/baseline.yml']
+    branches: [main, campaign2/integration]
+    paths: ['rattlec/**', 'tools/baseline.py', '.github/workflows/baseline.yml']
 permissions:
   contents: read
 jobs:

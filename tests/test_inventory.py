@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from tools.inventory import compare_frozen, groups, inventory, invoke
-from tools.inventory import classify, outcome, summary
+from tools.inventory import classify, clean_overlap, outcome, repeated_observations, summary, threshold_failures
 
 
 class InventoryTests(unittest.TestCase):
@@ -93,3 +93,30 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(with_diagnostic.pop("diagnostic"), "error[E0425]: unresolved symbol")
         self.assertEqual(plain, with_diagnostic)
         self.assertNotIn("E0425", plain["stderr"])
+
+    def test_overlap_never_changes_the_original_match(self):
+        a = dict(exit=0, stdout="a", stderr="", has_stderr=False)
+        b = dict(a, stdout="b")
+        official = dict(exit=0, run=a)
+        preview = dict(exit=0, run=b)
+        self.assertEqual(outcome(dict(official=official, preview=preview)), "difference")
+        self.assertTrue(clean_overlap([a, b], [b]))
+        self.assertFalse(clean_overlap([a], [dict(a, has_stderr=True), dict(a, exit=-9), dict(timeout=True)]))
+        self.assertFalse(clean_overlap([a], [b]))
+        self.assertEqual(repeated_observations([dict(path="x", preview_overlap=True),
+                                                dict(path="y", preview_overlap=False)], "preview"),
+                         dict(repeated_disagreements=2, observed_overlap=["x"], no_observed_overlap=["y"]))
+        self.assertEqual(outcome(dict(official=official, preview=preview,
+                                      compatibility=official), preview="compatibility"), "match")
+
+
+    def test_independent_threshold_gates(self):
+        report = {"frozen": {"eligible": 463, "matching": 400},
+                  "compatibility_frozen": {"eligible": 463, "matching": 440}}
+        self.assertEqual(threshold_failures(report, 400, 440), [])
+        self.assertEqual(threshold_failures(report, 440, 440),
+                         ["frozen: 400/463 matches; required 440"])
+        self.assertEqual(threshold_failures(report, compatibility=441),
+                         ["compatibility_frozen: 440/463 matches; required 441"])
+        self.assertTrue(threshold_failures({"frozen": {"eligible": 462, "matching": 440}}, 440))
+        self.assertTrue(threshold_failures({}, 440))
