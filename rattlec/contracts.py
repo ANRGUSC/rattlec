@@ -62,7 +62,7 @@ _LEVELS = [
 _PREC = {op: i for i, level in enumerate(_LEVELS, 1) for op in level}
 _TOKEN = re.compile(
     r"\s+|«[A-Za-z_]\w*»|[A-Za-z_]\w*|[0-9]+|==|=>|!=|<=|>=|&&|\|\||"
-    r"[≡≠≤≥<>+*/%\-]ℤ?|[().!¬⊤⊥×∧⊎∨→]"
+    r"[≡≠≤≥<>+*/%\-]ℤ?|[().!¬⊤⊥×∧⊎∨→:ℕ∀∃,\[\]]"
 )
 _REF = re.compile(r"&\s*(?:'\w+\s+)?(mut\s+)?(.*)", re.S)
 _INT = re.compile(r"([ui])(?:8|16|32|64|128|size)")
@@ -126,7 +126,12 @@ def _length(ty: str, code: str) -> str:
 
 
 class Parser:
-    def __init__(self, text: str, scope: dict[str, Binding], post: bool, clause: int):
+    def __init__(self, text: str, scope: dict[str, Binding], post: bool, clause: int,
+                 *, invariant: bool = False, line: int = 0):
+        self.invariant = invariant
+        self.line = line
+        self.bound: dict[str, Value] = {}
+        self.quantifiers = 0
         self.scope = scope
         self.post = post
         self.clause = clause
@@ -169,9 +174,39 @@ class Parser:
             left = _binary(op, left, right)
         return left
 
+    def quantified(self, name: str, exists: bool) -> Value:
+        # Require a syntactic finite domain. Do not guess bounds from a predicate.
+        if (not name.isidentifier() or name in self.scope or name in self.bound or
+                name in {"_", "result", "true", "false", "length", "old", "pos", "get_or"}):
+            raise ProofOnly("invalid or shadowing quantifier binder")
+        if self.bound:
+            raise ProofOnly("nested quantifier exceeds runtime budget")
+        self.expect("<")
+        limit = self.expression(5).typed("nat")
+        self.expect("," if exists else "→")
+        self.quantifiers += 1
+        var = f"__rattlec_i_{self.clause}_{self.quantifiers}"
+        self.bound[name] = Value("nat", var)
+        predicate = self.expression().typed("bool")
+        del self.bound[name]
+        method = "any" if exists else "all"
+        return Value("bool", f'{{ let __rattlec_limit = {limit}; '
+                     f'::core::assert!(__rattlec_limit <= 65536u128, '
+                     f'"rattlec: quantifier limit exceeded at line {self.line}"); '
+                     f'::core::iter::Iterator::{method}(&mut (0u128..__rattlec_limit), '
+                     f'|{var}| {predicate}) }}')
+
     def atom(self) -> Value:
         word = self.take()
+        if word in {"∀", "∃"}:
+            return self.quantified(self.take(), word == "∃")
         if word == "(":
+            if self.words[self.index+1:self.index+4] == [":", "ℕ", ")"]:
+                name = self.take()
+                self.index += 3
+                self.expect("→")
+                self.expect(name)
+                return self.quantified(name, False)
             value = self.expression()
             self.expect(")")
             return value
@@ -194,6 +229,13 @@ class Parser:
             if len(word) > 39:
                 raise ProofOnly("integer constant exceeds 128 bits")
             return Value("literal", str(int(word)))
+        if word in self.bound:
+            return self.bound[word]
+        if word == "old" and self.peek() == "(":
+            self.take()
+            value = self.variable(self.take(), old=True)
+            self.expect(")")
+            return value
         if word == "length":
             parens = self.peek() == "("
             if parens:
@@ -204,7 +246,7 @@ class Parser:
             return value
         return self.variable(word)
 
-    def variable(self, name: str, length: bool = False) -> Value:
+    def variable(self, name: str, length: bool = False, old: bool = False) -> Value:
         name = name.strip("«»")
         if name not in self.scope:
             raise ProofOnly(f"unresolved or ghost name {name}")
@@ -212,7 +254,11 @@ class Parser:
         ty = binding.ty
         result = name == "result" and self.post
         code = "__rattlec_result" if result else name
-        at_exit = result
+        if old and (result or not self.post or self.invariant):
+            raise ProofOnly("old requires a parameter in a postcondition")
+        if self.invariant and binding.rebind:
+            raise ProofOnly("invariant needs a stable parameter")
+        at_exit = result or (self.invariant and self.post)
         ref = _REF.fullmatch(ty)
         if ref:
             ty = ref[2].strip()
@@ -226,6 +272,8 @@ class Parser:
                 length = True
                 break
             if part in {"now", "new", "old"} and ref:
+                if old or (self.invariant and part != "now"):
+                    raise ProofOnly("conflicting temporal projections")
                 if part == "new":
                     if not (ref[1] and self.post and not binding.rebind and not result):
                         raise ProofOnly("new requires a stable mutable reference at exit")
@@ -242,6 +290,14 @@ class Parser:
                 code = f"({code}).{idx}"
             else:
                 raise ProofOnly(f"unsupported projection .{part}")
+        if self.peek() == "[":
+            if length:
+                raise ProofOnly("length of indexed value is unsupported")
+            self.take()
+            index = self.expression().typed("nat")
+            self.expect("]")
+            ty, code = self.element(ty, code, at_exit, index)
+            at_exit = True
         if length:
             kind, code = "nat", _length(ty, code)
         elif (integer := _INT.fullmatch(ty)):
@@ -254,6 +310,23 @@ class Parser:
         if self.post and not at_exit:
             code = self.snapshots.setdefault(code, f"__rattlec_old_{self.clause}_{len(self.snapshots)}")
         return Value(kind, code)
+
+    def element(self, ty: str, code: str, at_exit: bool, index: str) -> tuple[str, str]:
+        match = re.fullmatch(r"\[\s*(\w+)\s*(?:;[^;]+)?\]|(?:std::vec::)?Vec\s*<\s*(\w+)\s*>", ty)
+        item = (match[1] or match[2]) if match else ""
+        if not (_INT.fullmatch(item) or item == "bool"):
+            raise ProofOnly("indexing needs a primitive slice, array or Vec")
+        if self.post and not at_exit:
+            # Snapshot the sequence, never a possibly out-of-scope index.
+            raw = (f'{{ let __rattlec_slice: &[::core::primitive::{item}] = &({code}); '
+                   f'::core::assert!(__rattlec_slice.len() <= 65536, '
+                   f'"rattlec: snapshot limit exceeded at line {self.line}"); '
+                   f'__rattlec_slice.to_vec() }}')
+            code = self.snapshots.setdefault(raw, f"__rattlec_old_{self.clause}_{len(self.snapshots)}")
+        idx = (f'<::core::primitive::usize as ::core::convert::TryFrom<u128>>::try_from({index})'
+               f'.expect("rattlec: index too large at line {self.line}")')
+        return item, (f'(*<[_]>::get(&({code}), {idx})'
+                      f'.expect("rattlec: index out of bounds at line {self.line}"))')
 
     def assertion(self) -> str:
         value = self.expression()
@@ -269,32 +342,45 @@ def instrument(body: str, params: str, clauses: list[dict], return_type: str | N
     before, after = [], []
     for index, clause in enumerate(clauses):
         kind = clause["kind"]
-        if kind not in {"requires", "ensures"}:
+        if kind not in {"requires", "ensures", "invariant"}:
             if kind in {"total_if", "panics_only_if", "canceled", "spec", "requires*", "ensures*", "always"}:
                 clause.update(status="proof-only", reason="not an entry or return predicate")
             continue
-        post = kind == "ensures"
+        invariant = kind == "invariant"
+        line = int(clause.get("line", 0))
+        clause.pop("guard", None)
         try:
             if clause.get("name") == "io":
                 raise ProofOnly("IO history requires proof")
             if context == "const":
                 raise ProofOnly("const evaluation is not a runtime assertion site")
-            if post and "result" in scope:
+            if any(name.startswith("__rattlec_") for name in scope):
+                raise ProofOnly("reserved instrumentation binding")
+            if kind != "requires" and "result" in scope:
                 raise ProofOnly("ambiguous result binding")
-            env = dict(scope)
-            if post and return_type:
-                env["result"] = Binding(return_type.strip())
-            parser = Parser(clause["text"], env, post, index)
-            expr = parser.assertion()
+            # Commit only after BOTH halves of a boundary invariant parse.
+            plans = []
+            for post in ([False, True] if invariant else [kind == "ensures"]):
+                env = dict(scope)
+                if post and return_type and not invariant:
+                    env["result"] = Binding(return_type.strip())
+                parser = Parser(clause["text"], env, post, index, invariant=invariant, line=line)
+                expr = parser.assertion()
+                phase = (" on return" if post else " on entry") if invariant else ""
+                check = f'::core::assert!({expr}, "rattlec: {kind} failed at line {line}{phase}");'
+                plans.append((post, check, parser))
         except ProofOnly as e:
             clause.update(status="proof-only", reason=str(e))
             continue
-        line = int(clause.get("line", 0))
-        for raw, name in parser.snapshots.items():
-            before.append(f"let {name} = {raw};")
-        check = f'::core::assert!({expr}, "rattlec: {kind} failed at line {line}");'
-        (after if post else before).append(check)
-        clause["status"] = "runtime"
+        for post, check, parser in plans:
+            for raw, name in parser.snapshots.items():
+                before.append(f"let {name} = {raw};")
+            (after if post else before).append(check)
+        site = {"requires": "entry", "ensures": "normal-return",
+                "invariant": "entry-and-normal-return"}[kind]
+        clause.pop("reason", None)
+        clause.update(status="runtime", guard=dict(site=site, snapshots=len(parser.snapshots),
+                                                  quantifiers=parser.quantifiers))
     if after:
         # A closure ensures that both explicit return and ? visit the epilogue.
         value = f"(async {{{body}}}).await" if context == "async" else f"(|| {{{body}}})()"

@@ -122,6 +122,14 @@ class Parser:
         return data
 
     def condition(self):
+        if self.peek() in self.locals:
+            line = self.line()
+            left = self.value()
+            invert = self.accept("!")
+            if not invert:
+                self.expect("=")
+            self.expect("=")
+            return dict(op="eq", expected=left, value=self.value(), line=line), invert
         invert = self.accept("!")
         action = self.atomic({"compare_exchange"})
         self.expect(".")

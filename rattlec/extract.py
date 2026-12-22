@@ -29,7 +29,32 @@ def explore(ir, *, names=None, modulus=4, limit=10000, source=None):
     states = []
     ids = {}
 
+    def value(expr, local, cmd):
+        if isinstance(expr, int):
+            return expr % modulus
+        if isinstance(expr, str):
+            if expr not in local:
+                raise ValueError(f"undefined local {expr} at {cmd}")
+            return local[expr]
+        return sum(value(x, local, cmd) for x in expr["add"]) % modulus
+
+    def resolve(worker, pc, local):
+        # Fold local comparisons into the preceding shared step. Refuse
+        # silent cycles rather than reporting a spurious worker return.
+        seen = set()
+        while pc != -1:
+            cmd = worker["code"][pc]
+            if cmd["op"] != "eq":
+                break
+            if pc in seen:
+                raise ValueError("non-progressing local comparison loop")
+            seen.add(pc)
+            equal = value(cmd["expected"], local, cmd) == value(cmd["value"], local, cmd)
+            pc = cmd["ok" if equal else "fail"]
+        return pc
+
     def intern(shared, pcs, envs, last_success):
+        pcs = [resolve(w, pc, env) for w, pc, env in zip(workers, pcs, envs)]
         key = (tuple(shared[k] for k in variables), tuple(pcs),
                tuple(tuple(sorted(env.items())) for env in envs), last_success)
         if key in ids:
@@ -65,33 +90,24 @@ def explore(ir, *, names=None, modulus=4, limit=10000, source=None):
             new, points, envs = shared.copy(), pcs.copy(), locals_.copy()
             local = envs[i] = envs[i].copy()
 
-            def value(expr):
-                if isinstance(expr, int):
-                    return expr % modulus
-                if isinstance(expr, str):
-                    if expr not in local:
-                        raise ValueError(f"undefined local {expr} on line {cmd['line']}")
-                    return local[expr]
-                return sum(value(x) for x in expr["add"]) % modulus
-
             success = None
             if op == "cas":
-                ok = shared[var] == value(cmd["expected"])
+                ok = shared[var] == value(cmd["expected"], local, cmd)
                 if ok:
-                    new[var] = value(cmd["value"])
+                    new[var] = value(cmd["value"], local, cmd)
                     success = i
                 points[i] = cmd["ok" if ok else "fail"]
                 action = "acquire" if ok else "retry"
             else:
                 points[i] = cmd["next"]
                 action = op
-                if op == "load":
+                if op == "load" and "dest" in cmd:
                     local[cmd["dest"]] = shared[var]
                 elif op in ("store", "swap"):
-                    new[var] = value(cmd["value"])
+                    new[var] = value(cmd["value"], local, cmd)
                 elif op == "fetch_add":
-                    new[var] = (shared[var] + value(cmd["value"])) % modulus
-                elif op != "skip":
+                    new[var] = (shared[var] + value(cmd["value"], local, cmd)) % modulus
+                elif op not in ("skip", "load"):
                     raise ValueError(f"unsupported operation {op}")
                 # A read-modify-write returns the pre-step value even when
                 # another worker could run between this step and its next.
@@ -100,8 +116,9 @@ def explore(ir, *, names=None, modulus=4, limit=10000, source=None):
             dest = intern(new, points, envs, success)
             if dest is None:
                 return graph
+            origin = {key: cmd[key] for key in ("line", "offset", "function") if key in cmd}
             graph["edges"].append({"from": index, "to": dest, "thread": names[i],
-                                   "action": action + "_" + names[i], "line": cmd["line"]})
+                                   "action": action + "_" + names[i], **origin})
     return graph
 
 
