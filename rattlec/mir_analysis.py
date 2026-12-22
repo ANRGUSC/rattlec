@@ -67,20 +67,21 @@ def graph(function):
         start = -1
         nodes.insert(0, dict(kind="Resume", args=entry["args"], labels=list(labels),
                              successors=list(labels.values()), offset=start, callee=None))
+    # Make a missing return an explicit interpreter fault. In particular,
+    # dropping the target could change the position of a Cond or Switch arm.
+    if function["has_body"] and (start is None or any(None in n["successors"] for n in nodes)):
+        nodes.append(dict(kind="MissingReturn", args=[], offset=None, callee=None, successors=[]))
     ids = {node["offset"]: i for i, node in enumerate(nodes)}
     for node in nodes:
         node["id"] = ids[node["offset"]]
-        if None in node["successors"]:
-            # A fault in the upstream interpreter, not a return.
-            node["missing_return"] = True
-        node["successors"] = [ids[target] for target in node["successors"] if target is not None]
+        node["successors"] = [ids[target] for target in node["successors"]]
     return dict(**function, entry=ids.get(start), nodes=nodes)
 
 
-def analyze(path: Path, *, compiler=None) -> dict:
+def analyze(path: Path) -> dict:
     data = Path(path).read_bytes()
     try:
-        report = decode(data, compiler=compiler)
+        report = decode(data)
         for table in ("functions", "linked"):
             report[table] = [graph(item) for item in report[table]]
     except RecursionError as exc:
@@ -93,11 +94,10 @@ def analyze(path: Path, *, compiler=None) -> dict:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifact", type=Path)
-    parser.add_argument("--compiler", help="require this Rattle source hash")
     parser.add_argument("-o", "--output", type=Path)
     args = parser.parse_args(argv)
     try:
-        report = analyze(args.artifact, compiler=args.compiler)
+        report = analyze(args.artifact)
         rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
         if args.output:
             with args.output.open("x", encoding="utf8") as out:

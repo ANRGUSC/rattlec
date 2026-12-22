@@ -1,4 +1,4 @@
-"""Explore interleavings of two atomic PC machines after type and borrow checking."""
+"""Explore SeqCst interleavings from checked .rt source or upstream .rtb bodies."""
 from __future__ import annotations
 
 import argparse
@@ -126,28 +126,44 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("source", type=Path)
     p.add_argument("-o", "--output", type=Path, required=True)
-    p.add_argument("--names", nargs=2)
+    p.add_argument("--names", nargs="+")
+    p.add_argument("--workers", nargs="+", help="explicit MIR worker functions, bypassing main")
     p.add_argument("--unproved", action="store_true",
                    help="validate source with upstream build --unproved before source extraction")
     p.add_argument("--modulus", type=int, default=4)
     p.add_argument("--limit", type=int, default=10000)
     a = p.parse_args(argv)
-    if a.source.suffix != ".rt" or a.source.resolve() == a.output.resolve():
-        p.error("supply a single .rt file and a separate JSON output")
+    if a.source.suffix not in (".rt", ".rtb") or a.source.resolve() == a.output.resolve():
+        p.error("supply a single .rt or .rtb file and a separate JSON output")
+    is_mir = a.source.suffix == ".rtb"
+    if (is_mir and a.unproved) or (not is_mir and a.workers):
+        p.error("--workers requires .rtb and --unproved requires .rt")
     try:
-        src = a.source.read_bytes()
-        with tempfile.TemporaryDirectory() as temp:
-            entry = Path(temp) / "input.rt"
-            entry.write_bytes(src)
-            cmd = ["build", str(entry), "--out-dir", str(Path(temp)/"out")]
-            if a.unproved:
-                cmd.append("--unproved")
-            rc = compile_preview(cmd)
-            if rc:
-                return rc
-        ir = lower(src.decode(), str(a.source))
+        if is_mir:
+            from .mir_analysis import analyze
+            from .graph_mir import lower_mir
+
+            analysis = analyze(a.source)
+            ir = lower_mir(analysis, a.workers)
+        else:
+            src = a.source.read_bytes()
+            with tempfile.TemporaryDirectory() as temp:
+                entry = Path(temp) / "input.rt"
+                entry.write_bytes(src)
+                cmd = ["build", str(entry), "--out-dir", str(Path(temp)/"out")]
+                if a.unproved:
+                    cmd.append("--unproved")
+                rc = compile_preview(cmd)
+                if rc:
+                    return rc
+            ir = lower(src.decode(), str(a.source))
         g = explore(ir, names=a.names, modulus=a.modulus, limit=a.limit, source=str(a.source))
-        g["source_sha256"] = hashlib.sha256(src).hexdigest()
+        if is_mir:
+            g.update(backend="upstream-mir", compiler=analysis["compiler"],
+                     artifact_sha256=analysis["artifact_sha256"],
+                     harness=a.workers or "main::join")
+        else:
+            g["source_sha256"] = hashlib.sha256(src).hexdigest()
         a.output.parent.mkdir(exist_ok=True, parents=True)
         a.output.write_text(json.dumps(g, indent=2) + "\n")
         print(f"{a.output}: {len(g['states'])} states, {len(g['edges'])} edges, complete={g['complete']}")

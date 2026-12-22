@@ -5,6 +5,10 @@ import struct
 from .mir_schema import ENUMS, STRUCTS
 
 
+# compiler/cli/source-hash from the pinned x86_64-linux bootstrap.
+COMPILER = "178810e5606b0129"
+
+
 class MirError(ValueError):
     """A damaged or unsupported bodies file."""
 
@@ -155,13 +159,13 @@ class Reader:
         return [parse() for _ in range(self.compact())]
 
 
-def decode(data, *, compiler=None):
+def decode(data):
     """Decode all five Bodies lists without treating an export directory as MIR."""
     file = Reader(data)
     match = re.match(rb"rattle ([0-9a-f]{16}) bodies\n", data)
     file.require(match, "expected Rattle bodies header")
     version = match[1].decode("ascii")
-    file.require(compiler is None or version == compiler, "compiler source hash mismatch")
+    file.require(version == COMPILER, "compiler source hash mismatch")
     file.pos = match.end()
     versions = file.sub(file.number(8), checked=True)
 

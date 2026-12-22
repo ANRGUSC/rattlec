@@ -13,7 +13,7 @@ from .proof import _toolchain
 def summarize(source, work):
     artifact = work / "crate.rtb"
     metadata = contract_map(source, artifact)
-    report = analyze(artifact, compiler="178810e5606b0129")
+    report = analyze(artifact)
     if metadata["artifact_sha256"] != report["artifact_sha256"]:
         raise ValueError("artifact changed during analysis")
     # Name candidates are navigation aids only. A match does not prove binding.
