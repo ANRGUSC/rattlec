@@ -66,10 +66,13 @@ exactly. The late pinned-value change also recovered `pins/function_values`
 in opt-in mode. Re-run the full paired measurement on the new commit before
 publishing any final percentage.
 
-The 95% target remains open. A promising way to avoid duplicating all of
-Rattle's type and layout rules is to investigate the pinned compiler's
-[`mir` and `interpret` phases](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/cli/src/arguments.rt),
-which expose MIR and an interpreter separately from proof checking. A typed
-MIR-based backend for supported guard instrumentation and state extraction
-would be a separate, clearly identified mode; using upstream unproved builds
-as a fallback would not count toward the independent preview goal.
+## Hosted results
+
+The [paired inventory at ef6c9d2](https://github.com/ANRGUSC/rattlec/actions/runs/51027646751)
+measured 348/463 guarded matches (75.16%) and 404/463 unchecked matches
+(87.26%). Both retained all 293 baseline matches. Reaching 440 independently
+still requires 92 more guarded matches or 36 more unchecked matches.
+
+[Campaign 3](mir.md#results) passed the execution threshold by reusing
+upstream executable MIR on explicit native rejection. Those additional
+programs remain outside the independent compiler score.

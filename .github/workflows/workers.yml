@@ -2,7 +2,7 @@ name: Rattle worker comparison
 on:
   workflow_dispatch:
   push:
-    branches: [main, stateright, campaign2/integration]
+    branches: [main, stateright, campaign2/integration, campaign3/mir]
     paths: ['rattlec/**', 'bridge/*.py', 'bridge/*.rt', 'bridge/*.rs', 'rattlec/extract.py', 'tools/compare_extraction.py', '.github/workflows/workers.yml']
 permissions:
   contents: read

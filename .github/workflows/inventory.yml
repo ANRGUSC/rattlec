@@ -15,7 +15,7 @@ on:
         type: number
         default: 0
   push:
-    branches: [campaign/coverage, campaign/integration, campaign2/integration, main]
+    branches: [campaign/coverage, campaign/integration, campaign2/integration, campaign3/mir, main]
     paths: ['rattlec/**', 'tools/inventory.py', 'tests/test_inventory.py', 'tests/test_dialect.py', '.github/workflows/inventory.yml']
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
           # Keep the original exact score in every run. The explicit
           # campaign compatibility experiment runs only on this disposable VM.
           options=()
-          if [[ "$COMPATIBILITY" == "true" || "$GITHUB_REF" == refs/heads/campaign2/* ]]; then
+          if [[ "$COMPATIBILITY" == "true" || "$GITHUB_REF" == refs/heads/campaign2/* || "$GITHUB_REF" == refs/heads/campaign3/mir ]]; then
             options+=(--compatibility --repeat 3)
           fi
           if [[ "${GUARDED_MINIMUM:-0}" != "0" ]]; then
