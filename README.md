@@ -54,13 +54,24 @@ retain their own licenses and notices. See [provenance](docs/corpus.md).
 
 ## Compatibility and model checking
 
-The [upstream inventory](docs/inventory.md) found 620 entry points. The official
-compiler produced clean standalone runs for 463. At the end of the first compatibility campaign, 293 of those 463 matched
-(63.28%). The preview rejected 164, differed on four, timed out compiling one
-and produced a signal or stderr on one. The 157 other candidates lack a clean
-reference run. These figures describe a pinned corpus and toolchain. The
-[second campaign](docs/campaign2.md) targets 440/463 without changing the
-historical denominator.
+**Hybrid execution matched 455 of 463 programs (98.27%)** in the
+[measured run](https://github.com/ANRGUSC/rattlec/actions/runs/51027646689).
+The [original inventory](docs/inventory.md) found 620 entry points. We keep
+the same 463 that ran cleanly under pinned upstream Rattle in every comparison.
+
+| Mode | Exact matches | When to use it |
+| --- | ---: | --- |
+| [First campaign](docs/inventory.md) | 293 (63.28%) | Historical baseline |
+| [Guarded preview](docs/campaign2.md) | 348 (75.16%) | Catch supported contract violations during tests |
+| [Unchecked native](docs/campaign2.md) | 404 (87.26%) | Try trusted code with the independent compiler |
+| [Hybrid MIR](docs/mir.md) | 455 (98.27%) | Run more trusted programs with upstream Rattle installed |
+
+The hybrid run matched 403 programs natively and 52 via upstream MIR.
+The [separate native inventory](https://github.com/ANRGUSC/rattlec/actions/runs/51027646751)
+matched one more threaded program. Only hybrid execution cleared the 440-match
+target. These scores measure observed behavior on this corpus. They say
+nothing about proof validity or how many programs support model extraction.
+See the [run comparison and eight misses](docs/mir.md#results).
 
 | Experiment | Result on the individual campaign branches |
 | --- | --- |
