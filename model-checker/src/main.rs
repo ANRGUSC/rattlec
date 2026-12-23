@@ -22,6 +22,8 @@ struct Transition {
     thread: String,
     action: String,
     line: Option<usize>,
+    offset: Option<usize>,
+    function: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -32,6 +34,8 @@ struct System {
     threads: Vec<String>,
     complete: bool,
     source: Option<Value>,
+    artifact_sha256: Option<String>,
+    contracts: Option<Value>,
     bounds: Option<Value>,
     abstraction: Option<Value>,
     #[serde(default)]
@@ -121,13 +125,14 @@ impl Model for System {
     }
 }
 
-const USAGE: &str = "rattlec-check GRAPH.json (--eventually GOAL | --response REQUEST GRANT) \
+const USAGE: &str = "rattlec-check GRAPH.json (--always GOAL | --eventually GOAL | --response REQUEST GRANT) \
     [--fair weak|strong|none] [--strong-action ACTION]... [--replay REPORT.json]";
 
 struct Options {
     path: String,
     request: Option<String>,
     goal: String,
+    always: bool,
     fair: String,
     actions: Vec<String>,
     replay: Option<String>,
@@ -136,13 +141,15 @@ struct Options {
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options> {
     let mut next = || args.next().ok_or_else(|| USAGE.to_owned());
     let path = next()?;
-    let request = match next()?.as_str() {
+    let operator = next()?;
+    let always = operator == "--always";
+    let request = match operator.as_str() {
         "--response" => Some(next()?),
-        "--eventually" => None,
+        "--eventually" | "--always" => None,
         _ => return Err(USAGE.into()),
     };
     let goal = next()?;
-    let mut fair = "weak".to_owned();
+    let mut fair = (if always { "none" } else { "weak" }).to_owned();
     let mut actions = vec![];
     let mut replay = None;
     while let Some(arg) = args.next() {
@@ -154,7 +161,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options> {
             _ => return Err(USAGE.into()),
         }
     }
-    Ok(Options { path, request, goal, fair, actions, replay })
+    if always && (fair != "none" || !actions.is_empty()) {
+        return Err("safety checks require all schedules without fairness filters".into());
+    }
+    Ok(Options { path, request, goal, always, fair, actions, replay })
 }
 
 fn read(path: &str) -> Result<String> {
@@ -165,12 +175,15 @@ fn check(m: &System, opts: &Options) -> Result<(u8, Value)> {
     let goal = m.atom(&opts.goal)?;
     let formula = match &opts.request {
         Some(req) => m.atom(req)?.leads_to(goal),
+        None if opts.always => goal.always(),
         None => goal.eventually(),
     };
     let classes = m.assumptions(opts)?;
     let g = Graph::explore(m, Mode::Terminal, Limits::default()).map_err(|e| format!("{e:?}"))?;
     let mut report = json!({
         "mode": "Terminal",
+        "operator": if opts.always { "always" } else if opts.request.is_some() { "response" } else { "eventually" },
+        "artifact_sha256": m.artifact_sha256, "contracts": m.contracts,
         "request": opts.request, "goal": opts.goal,
         "fair": opts.fair, "threads": m.threads, "strong_actions": opts.actions,
         "initial": m.initial, "stats": g.stats(),
@@ -207,6 +220,8 @@ fn check(m: &System, opts: &Options) -> Result<(u8, Value)> {
                         "source": m.states[from].label, "target": m.states[to].label,
                         "thread": original.map(|e| &e.thread),
                         "line": original.and_then(|e| e.line),
+                        "offset": original.and_then(|e| e.offset),
+                        "function": original.and_then(|e| e.function.as_deref()),
                         "action": original.map_or("stutter", |e| e.action.as_str()),
                     })
                 }).collect()

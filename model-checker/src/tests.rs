@@ -94,3 +94,22 @@ fn replay_rechecks_the_property_and_fairness() {
     assert!(check(&m, &again).is_err());
     fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn safety_covers_initial_and_terminal_states_without_fairness_filters() {
+    let args = "graph.json --always safe";
+    let mut graph = lock();
+    for state in graph["states"].as_array_mut().unwrap() {
+        state["props"] = json!(["safe"]);
+    }
+    assert_eq!(evaluate(graph.clone(), args).unwrap().0, 0);
+    for index in 0..3 {
+        let mut bad = graph.clone();
+        bad["states"][index]["props"] = json!([]);
+        let (code, report) = evaluate(bad, args).unwrap();
+        assert_eq!(code, 1);
+        assert_eq!(report["replayed"], true);
+    }
+    assert!(evaluate(graph.clone(), "g --always safe --fair strong").is_err());
+    assert!(evaluate(graph, "g --always unknown").is_err());
+}
