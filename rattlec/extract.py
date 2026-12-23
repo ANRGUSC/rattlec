@@ -74,7 +74,7 @@ def explore(ir, *, names=None, modulus=4, limit=10000, source=None):
                 props.append("grant_" + name)
         label = ", ".join(f"{k}={v}" for k,v in shared.items())
         label += "".join(f" | {n}@{pc} {env}" for n, pc, env in zip(names, pcs, envs))
-        graph["states"].append(dict(label=label, props=props))
+        graph["states"].append(dict(label=label, props=props, shared=shared.copy()))
         return ids[key]
 
     intern({k:v % modulus for k,v in ir["initial"].items()},
@@ -130,6 +130,8 @@ def main(argv=None):
     p.add_argument("--workers", nargs="+", help="explicit MIR worker functions, bypassing main")
     p.add_argument("--unproved", action="store_true",
                    help="validate source with upstream build --unproved before source extraction")
+    p.add_argument("--invariant", action="append", default=[], help="predicate on shared words at every state")
+    p.add_argument("--ensures", action="append", default=[], help="predicate when all workers return")
     p.add_argument("--modulus", type=int, default=4)
     p.add_argument("--limit", type=int, default=10000)
     a = p.parse_args(argv)
@@ -164,6 +166,9 @@ def main(argv=None):
                      harness=a.workers or "main::join")
         else:
             g["source_sha256"] = hashlib.sha256(src).hexdigest()
+        if a.invariant or a.ensures:
+            from .state_contracts import annotate
+            annotate(g, a.invariant, a.ensures)
         a.output.parent.mkdir(exist_ok=True, parents=True)
         a.output.write_text(json.dumps(g, indent=2) + "\n")
         print(f"{a.output}: {len(g['states'])} states, {len(g['edges'])} edges, complete={g['complete']}")
