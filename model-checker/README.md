@@ -36,6 +36,8 @@ invalid input. A build failure or interrupted process gives no verdict.
   rechecks a saved report's raw `trace` under the supplied arguments. It
   validates that lasso on the graph, without running the native program.
 
+Use `--always contracts_ok` on [contract-labeled graphs](../docs/campaign6.md) to check every reachable state without fairness filters.
+
 ## Input
 
 State IDs are zero-based indices into `states`. Edge order matters for replay.
