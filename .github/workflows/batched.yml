@@ -2,7 +2,7 @@ name: Seeded 10k compiler differential
 on:
   workflow_dispatch:
   push:
-    branches: [main, campaign/differential, campaign2/integration, campaign3/mir]
+    branches: [main, campaign/differential, campaign2/integration, campaign3/mir, campaign4/integration]
     paths: ['rattlec/**', 'tools/batched.py', 'tools/corpus.py', 'tests/test_batched.py', '.github/workflows/batched.yml']
 permissions:
   contents: read

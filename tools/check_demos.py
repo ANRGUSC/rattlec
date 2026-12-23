@@ -1,17 +1,20 @@
 """Exercise extraction, liveness, fairness and replay against the real Rust checker."""
 from pathlib import Path
+import argparse
 import json
 import subprocess
 import sys
 
 CHECK = "model-checker/target/debug/rattlec-check"
 OUT = Path("target/demos")
+SAMPLES = None
 
 
 def verify(name, labels, query, expected, *, fair="strong", extra=(), limit=10000):
     stem = name + "-" + fair + ("-acquisition" if extra else "") + f"-{limit}"
     path = OUT / f"{stem}.json"
-    result = subprocess.run([sys.executable, "-m", "rattlec.extract", f"examples/{name}.rt",
+    source = SAMPLES / name / "crate.rtb" if SAMPLES else Path(f"examples/{name}.rt")
+    result = subprocess.run([sys.executable, "-m", "rattlec.extract", source,
                              "-o", path, "--names", *labels, "--limit", str(limit)])
     if result.returncode != (2 if expected == "Inconclusive" else 0):
         raise SystemExit(f"{stem}: unexpected extraction status {result.returncode}")
@@ -33,6 +36,11 @@ def verify(name, labels, query, expected, *, fair="strong", extra=(), limit=1000
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mir-samples", type=Path)
+    SAMPLES = parser.parse_args().mir_samples
+    if SAMPLES:
+        OUT = SAMPLES / "reports"
     OUT.mkdir(exist_ok=True, parents=True)
     lock = ["--response", "req_W", "grant_W"]
     retry = ["--eventually", "done_A"]
@@ -40,5 +48,6 @@ if __name__ == "__main__":
         verify("starvation", "LW", lock, "Violated", fair=fairness)
     verify("starvation", "LW", lock, "Verified", extra=["--strong-action", "acquire_W"])
     verify("livelock", "AB", retry, "Violated")
-    verify("bounded", "AB", retry, "Verified")
+    if not SAMPLES:
+        verify("bounded", "AB", retry, "Verified")
     verify("livelock", "AB", retry, "Inconclusive", limit=2)

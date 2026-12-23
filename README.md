@@ -7,6 +7,17 @@ Build a native preview, catch a bad precondition at the call, and run the
 official proof build on the original crate in parallel. **Only the official
 executable can carry a Rattle verdict.** This project is independent of Anthropic.
 
+## Check a program
+
+- [Runtime guards](docs/guards5.md) compare entry and return values, including
+  snapshots of byte buffers. The preview can instrument 198 of 431 entry-file
+  preconditions and postconditions in the frozen corpus, up from 180.
+- [Inspect executable MIR](docs/mir4.md) to see control flow, calls and types.
+  The analyzer saves source contracts separately because upstream erases them.
+- [Check progress with Stateright-TL](docs/graph5.md) to find and replay a
+  schedule where a waiter runs forever without acquiring a lock. The extractor
+  supports a bounded subset of sequentially consistent atomic operations.
+
 ## Can three increments leave the counter at one?
 
 Yes. In [this Rattle program](examples/interleavings/split_pair.rt), one worker
@@ -55,29 +66,29 @@ retain their own licenses and notices. See [provenance](docs/corpus.md).
 ## Compatibility and model checking
 
 **Hybrid execution matched 455 of 463 programs (98.27%)** in the
-[measured run](https://github.com/ANRGUSC/rattlec/actions/runs/51027646689).
+[measured run](https://github.com/ANRGUSC/rattlec/actions/runs/51149947528).
 The [original inventory](docs/inventory.md) found 620 entry points. We keep
 the same 463 that ran cleanly under pinned upstream Rattle in every comparison.
 
 | Mode | Exact matches | When to use it |
 | --- | ---: | --- |
 | [First campaign](docs/inventory.md) | 293 (63.28%) | Historical baseline |
-| [Guarded preview](docs/campaign2.md) | 348 (75.16%) | Catch supported contract violations during tests |
-| [Unchecked native](docs/campaign2.md) | 404 (87.26%) | Try trusted code with the independent compiler |
+| [Guarded preview](docs/campaign2.md) | 347 (74.95%) | Catch supported contract violations during tests |
+| [Unchecked native](docs/campaign2.md) | 403 (87.04%) | Try trusted code with the independent compiler |
 | [Hybrid MIR](docs/mir.md) | 455 (98.27%) | Run more trusted programs with upstream Rattle installed |
 
-The hybrid run matched 403 programs natively and 52 via upstream MIR.
-The [separate native inventory](https://github.com/ANRGUSC/rattlec/actions/runs/51027646751)
-matched one more threaded program. Only hybrid execution cleared the 440-match
-target. These scores measure observed behavior on this corpus. They say
-nothing about proof validity or how many programs support model extraction.
-See the [run comparison and eight misses](docs/mir.md#results).
+The [paired inventory](https://github.com/ANRGUSC/rattlec/actions/runs/51149947526)
+recorded one fewer match in each native mode than the [earlier run](docs/campaign2.md#hosted-results).
+Both changes came from `printers`, a threaded program whose stdout varied.
+The [hybrid result](docs/mir.md#results) includes upstream compilation.
+These scores describe execution on the frozen inputs. Model extraction and
+runtime guard support have separate tests.
 
-| Experiment | Result on the individual campaign branches |
+| Experiment | Observed result |
 | --- | --- |
 | [Contract mutations](docs/guard-benchmark.md) | 200 faults caught and 200 clean controls across ten synthetic families |
 | [Differential testing](docs/batched.md) | 10,000 byte expressions agreed with upstream unproved execution and a Python reference |
-| [Worker interleavings](docs/stateright.md) | 25 two-worker programs at three bounds matched independent transition tables |
+| [MIR interleavings](docs/graph5.md) | 105 synthetic worker pairs at three bounds matched all 315 reference graphs |
 | [Bounded queue](examples/bounded_queue.rt) | Four producers and three consumers delivered 256 distinct messages exactly once in native testing |
 
 These experiments have different denominators. The queue test samples real

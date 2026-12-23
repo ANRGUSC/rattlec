@@ -1,0 +1,19 @@
+#![dialect(Rust)]
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static X: AtomicU32 = AtomicU32::new(0);
+
+fn bump() {
+    X.fetch_add(1, Ordering::SeqCst);
+}
+
+fn split() {
+    let prior = X.load(Ordering::SeqCst);
+    X.store(prior + 1, Ordering::SeqCst);
+}
+
+fn main() -> u8 {
+    bump();
+    split();
+    X.load(Ordering::SeqCst) as u8
+}

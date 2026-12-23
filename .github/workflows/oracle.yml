@@ -2,7 +2,7 @@ name: Pinned Rattle comparison
 on:
   workflow_dispatch:
   push:
-    branches: [main, campaign2/integration, campaign3/mir]
+    branches: [main, campaign2/integration, campaign3/mir, campaign4/integration]
     paths: ['.github/workflows/oracle.yml', 'tools/compare.py', 'rattlec/**', 'bridge/**']
 permissions:
   contents: read

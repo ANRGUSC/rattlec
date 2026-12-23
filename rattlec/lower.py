@@ -240,7 +240,8 @@ def lower(source: Path, *, allow_unsafe=False, strict=False, compatibility=False
         erased, rows = erase(prepared, syntax_filename)
         for item in rows + unit_notes:
             if strict and item["status"] in ("proof-only", "unchecked"):
-                raise ValueError(f"{filename}:{item['line']}: {item['kind']} needs a proof")
+                detail = ": " + item["reason"] if item.get("reason") else ""
+                raise ValueError(f"{filename}:{item['line']}: {item['kind']} needs a proof{detail}")
             notes.append(dict(item, file=filename))
         files[dest] = erased, rust
         for name in (() if stage_local else mods):

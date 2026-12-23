@@ -15,7 +15,7 @@ class Token:
 
 
 CLAUSES = frozenset(("requires", "ensures", "total_if", "panics_only_if",
-                     "canceled", "spec", "always"))
+                     "canceled", "spec", "always", "invariant"))
 _PAIRS = {"(": ")", "[": "]", "{": "}"}
 _RAW = re.compile(r'(?:b|c)?r(#{0,255})"')
 _STRING = re.compile(r'(?:b|c)?"')

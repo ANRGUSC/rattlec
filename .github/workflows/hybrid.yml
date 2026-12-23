@@ -1,7 +1,7 @@
 name: Hybrid MIR execution
 on:
   push:
-    branches: [campaign3/mir]
+    branches: [campaign3/mir, campaign4/integration]
   workflow_dispatch:
 permissions:
   contents: read

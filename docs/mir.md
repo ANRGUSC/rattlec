@@ -1,5 +1,7 @@
 # Building through Rattle MIR
 
+See [MIR extraction and replay](graph5.md) for the Stateright-TL workflow.
+
 Use trusted sources in a disposable Linux x86-64 environment. Follow the
 [pinned compiler setup](proof.md) and prepare the library artifacts once.
 

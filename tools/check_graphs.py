@@ -65,6 +65,16 @@ def step(worker, stage, saved, x, y):
         return "store", saved, y, -1, saved
     if worker == "churn":
         return "fetch_add", x + 1, y, 0, None
+    if worker == "flush":
+        return ("store", 0, y, 1, None) if stage == 0 else ("store", x, 0, -1, None)
+    if worker == "signal":
+        return ("fetch_add", x, y + 1, 1, None) if stage == 0 else ("store", 2, y, -1, None)
+    if worker == "transfer":
+        return ("swap", x, 0, 1, y) if stage == 0 else ("fetch_add", x + saved, y, -1, saved)
+    if worker == "mirror":
+        return ("load", x, y, 1, x) if stage == 0 else ("store", x, saved, -1, saved)
+    if worker == "pulse":
+        return "fetch_add", x, y + 1, 0, None
     raise ValueError(worker)
 
 
