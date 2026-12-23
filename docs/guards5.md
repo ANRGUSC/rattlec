@@ -76,7 +76,7 @@ does not expand modules or macros, resolve cfg, run programs or measure
 executed branches. It counts every classified clause, including multiple
 clauses on one line. A parse error stays visible against the full 463.
 
-| Classification | e546ad6 | 69056f2 |
+| Classification | e546ad6 | 0f3b9e6 |
 | --- | ---: | ---: |
 | Runtime requires | 35 / 120 | 40 / 120 |
 | Runtime ensures | 145 / 311 | 158 / 311 |

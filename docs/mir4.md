@@ -1,5 +1,7 @@
 # Inspecting executable Rattle MIR
 
+See [MIR extraction and replay](graph5.md) for the Stateright-TL workflow.
+
 Use the [pinned Linux compiler and library setup](mir.md) with trusted
 single-file crates. To build a fresh snapshot and inspect it, run
 

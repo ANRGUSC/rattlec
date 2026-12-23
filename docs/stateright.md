@@ -1,5 +1,7 @@
 # Rattle and Stateright
 
+See [MIR extraction and replay](graph5.md) for the Stateright-TL workflow.
+
 Run the checked [explicit model adapter](../bridge/README.md) to write custom transitions
 in Rattle. For the two atomic programs from the design, the compiler can also
 derive the finite transition system from the source.
