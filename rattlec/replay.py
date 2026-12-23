@@ -46,7 +46,12 @@ def schedule(graph, indices):
 
 
 def replay(source, graph, indices):
-    words, plan, expected = schedule(graph, indices)
+    return replay_many(source, graph, [indices])[0]
+
+
+def replay_many(source, graph, traces):
+    """Compile once, but start a clean process for every schedule."""
+    words, _, _ = schedule(graph, traces[0])
     ir = lower(source)
     if ir["initial"] != graph["machines"]["initial"] or [w["name"] for w in ir["threads"]] != graph["threads"]:
         raise ValueError("source workers or initial words differ")
@@ -58,7 +63,7 @@ def replay(source, graph, indices):
     values = ", ".join(f"{w}.0.load(Ordering::SeqCst)" for w in words)
     names = "".join(f'if std::ptr::eq(w, &{w}) {{ return "{w}"; }}' for w in words)
     program = Path(__file__).with_suffix(".rs").read_text() + f"""
-const PLAN: &[usize] = &{plan};
+
 fn snapshot() -> [u32; {len(words)}] {{ [{values}] }}
 fn word_name(w: &AtomicU32) -> &'static str {{ {names} panic!("unknown word") }}
 """ + rust
@@ -66,10 +71,15 @@ fn word_name(w: &AtomicU32) -> &'static str {{ {names} panic!("unknown word") }}
         exe = Path(tmp) / "workers"
         subprocess.run(["rustc", "--edition=2024", "-Adead_code", "-o", exe, "-"],
                        input=program, text=True, check=True, timeout=60)
-        observed = subprocess.run([exe], capture_output=True, text=True, timeout=5, check=True)
-    if observed.stderr or observed.stdout.splitlines() != expected:
-        raise ValueError(f"native events differ: expected {expected}, saw {observed.stdout!r}")
-    return expected
+        outcomes = []
+        for indices in traces:
+            _, plan, expected = schedule(graph, indices)
+            observed = subprocess.run([exe, *map(str, plan)], capture_output=True,
+                                      text=True, timeout=5, check=True)
+            if observed.stderr or observed.stdout.splitlines() != expected:
+                raise ValueError(f"native events differ: expected {expected}, saw {observed.stdout!r}")
+            outcomes.append(expected)
+        return outcomes
 
 
 def main():
