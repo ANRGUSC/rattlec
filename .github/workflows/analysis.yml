@@ -39,6 +39,10 @@ jobs:
           RATTLEC_MIR_SAMPLES=target/analysis python3 -m unittest tests.test_native_replay -v
           case_dir=target/analysis/split_pair
           python3 -m rattlec.replay "$case_dir/source.rt" "$case_dir/safety.json" "$case_dir/safety.report.json" | tee "$case_dir/native.json"
+          for name in starvation livelock; do
+            stem="target/analysis/reports/$name-strong-10000"
+            python3 -m rattlec.replay "target/analysis/$name/source.rt" "$stem.json" "$stem.report.json" --cycles 3 | tee "$stem.native.json"
+          done
           python3 -m tools.native_matrix target/analysis
       - uses: actions/upload-artifact@v6
         if: always()

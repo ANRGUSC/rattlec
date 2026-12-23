@@ -1,4 +1,4 @@
-"""Replay every ordered schedule for workers with two atomic operations each."""
+"""Cross-check terminal schedules and depth-six prefixes for 105 pairs."""
 from itertools import combinations
 import json
 from pathlib import Path
@@ -72,7 +72,11 @@ def check(root, pair):
 if __name__ == "__main__":
     root = Path(sys.argv[1])
     results = {"_".join(p): check(root, p) for p in MATRIX}
-    for kind in ("terminal", "prefix"):
+    if len(results) != 105:
+        raise ValueError("expected 105 pairs")
+    for kind, expected in (("terminal", 503), ("prefix", 725)):
         count = sum(len(row.get(kind, [])) for row in results.values())
+        if count != expected:
+            raise ValueError(f"expected {expected} {kind} schedules, got {count}")
         print(f"{count} native {kind} schedules matched across {len(results)} pairs")
     (root / "native-matrix.json").write_text(json.dumps(results, indent=2) + "\n")

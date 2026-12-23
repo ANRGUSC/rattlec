@@ -9,6 +9,8 @@ executable can carry a Rattle verdict.** This project is independent of Anthropi
 
 ## Check a program
 
+- [Check shared-state contracts and replay on native threads](docs/campaign6.md) to reproduce a lost update, starvation or livelock.
+
 - [Runtime guards](docs/guards5.md) compare entry and return values, including
   snapshots of byte buffers. The preview can instrument 198 of 431 entry-file
   preconditions and postconditions in the frozen corpus, up from 180.

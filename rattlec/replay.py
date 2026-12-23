@@ -1,4 +1,4 @@
-"""Reproduce a finite terminal schedule on trusted Rust-compatible Rattle workers."""
+"""Reproduce a finite schedule on trusted Rust-compatible Rattle workers."""
 import argparse
 import json
 from pathlib import Path
@@ -49,11 +49,11 @@ def replay(source, graph, indices):
     return replay_many(source, graph, [indices])[0]
 
 
-def replay_many(source, graph, traces, *, prefix=False):
+def replay_many(source, graph, traces, *, prefix=False, project=False):
     """Compile once, but start a clean process for every schedule."""
     words, _, _ = schedule(graph, traces[0], prefix=prefix)
     ir = lower(source)
-    if ir["initial"] != graph["machines"]["initial"] or [w["name"] for w in ir["threads"]] != graph["threads"]:
+    if ir["initial"] != graph["machines"]["initial"] or [w["name"] for w in ir["threads"]] != [w["name"] for w in graph["machines"]["threads"]]:
         raise ValueError("source workers or initial words differ")
     rust, _ = erase(source)
     for marker in ("use std::sync::atomic::{AtomicU32, Ordering};", "use std::thread;", "fn main()"):
@@ -76,9 +76,18 @@ fn word_name(w: &AtomicU32) -> &'static str {{ {names} panic!("unknown word") }}
             _, plan, expected = schedule(graph, indices, prefix=prefix)
             observed = subprocess.run([exe, "prefix" if prefix else "terminal", *map(str, plan)], capture_output=True,
                                       text=True, timeout=5, check=True)
-            if observed.stderr or observed.stdout.splitlines() != expected:
+            events = observed.stdout.splitlines()
+            compared = events
+            if project:
+                modulus = graph["bounds"]["modulus"]
+                compared = []
+                for event in events:
+                    label, _, values = event.partition("[")
+                    words_now = json.loads("[" + values)
+                    compared.append(label + str([value % modulus for value in words_now]))
+            if observed.stderr or compared != expected:
                 raise ValueError(f"native events differ: expected {expected}, saw {observed.stdout!r}")
-            outcomes.append(expected)
+            outcomes.append(events)
         return outcomes
 
 
@@ -91,12 +100,13 @@ def validate_graph(graph, artifact):
 
     analysis = analyze(artifact)
     model = lower_mir(analysis)
-    fresh = explore(model, source=graph["source"], modulus=graph["bounds"]["modulus"],
+    fresh = explore(model, names=graph["threads"], source=graph["source"], modulus=graph["bounds"]["modulus"],
                     limit=graph["bounds"]["state_limit"])
     fresh.update(backend="upstream-mir", compiler=analysis["compiler"],
                  artifact_sha256=analysis["artifact_sha256"], harness="main::join")
-    clauses = graph["contracts"]["clauses"]
-    annotate(fresh, *([c["predicate"] for c in clauses if c["kind"] == kind]
+    if "contracts" in graph:
+        clauses = graph["contracts"]["clauses"]
+        annotate(fresh, *([c["predicate"] for c in clauses if c["kind"] == kind]
                       for kind in ("invariant", "ensures")))
     if fresh != graph:
         raise ValueError("graph differs from regenerated MIR transitions or contracts")
@@ -133,7 +143,10 @@ def main():
     for arg in ("source", "graph", "report"):
         parser.add_argument(arg, type=Path)
     parser.add_argument("--checker", default="model-checker/target/debug/rattlec-check")
+    parser.add_argument("--cycles", type=int, help="replay 1–64 real lasso cycles as a finite prefix")
     args = parser.parse_args()
+    if args.cycles is not None and not 1 <= args.cycles <= 64:
+        parser.error("expected 1–64 cycles")
     graph = json.loads(args.graph.read_text())
     report = json.loads(args.report.read_text())
     if (report.get("verdict") != "Violated" or not report.get("replayed") or
@@ -142,17 +155,42 @@ def main():
         parser.error("expected a replayed violation from the same artifact and contracts")
     metadata = json.loads(args.source.with_name("contracts.json").read_text())
     validate_map(args.source, args.source.with_name("crate.rtb"), metadata)
-    if graph["artifact_sha256"] != metadata["artifact_sha256"] or not graph.get("contracts"):
+    if graph["artifact_sha256"] != metadata["artifact_sha256"]:
         parser.error("expected matching source and contract graph")
     validate_graph(graph, args.source.with_name("crate.rtb"))
     # Obtain edge IDs from the checker, never trust the human-readable prefix.
-    checked = subprocess.run([args.checker, args.graph, "--always", "contracts_ok",
-                              "--replay", args.report], capture_output=True, text=True, timeout=60)
+    op = report.get("operator")
+    if args.cycles is None:
+        if op != "always" or report["goal"] != "contracts_ok" or not graph.get("contracts"):
+            parser.error("expected an --always contracts_ok violation")
+        query = ["--always", "contracts_ok"]
+    else:
+        if op == "eventually":
+            query = ["--eventually", report["goal"]]
+        elif op == "response":
+            query = ["--response", report["request"], report["goal"]]
+        else:
+            parser.error("cycle replay expects an eventuality or response")
+        query.extend(["--fair", report["fair"]])
+        for action in report["strong_actions"]:
+            query.extend(["--strong-action", action])
+    checked = subprocess.run([args.checker, args.graph, *query, "--replay", args.report],
+                             capture_output=True, text=True, timeout=60)
     if checked.returncode != 1:
         parser.error("SRTL rejected the saved counterexample")
     report = json.loads(checked.stdout)
-    events = replay(args.source.read_text(), graph, terminal_indices(graph, report))
-    print(json.dumps({"native_events": events, "matched": True}))
+    if args.cycles is None:
+        events = replay(args.source.read_text(), graph, terminal_indices(graph, report))
+        result = dict(comparison="exact", terminal=True)
+    else:
+        hops = report["prefix"] + report["cycle"] * args.cycles
+        if not report["cycle"] or any(h["edge"] is None for h in hops):
+            parser.error("expected a cycle of real worker operations")
+        indices = [h["edge"] for h in hops]
+        events, = replay_many(args.source.read_text(), graph, [indices], prefix=True, project=True)
+        result = dict(comparison="modular", modulus=graph["bounds"]["modulus"],
+                      terminal=False, cycles=args.cycles)
+    print(json.dumps(dict(result, native_events=events, matched=True)))
 
 
 if __name__ == "__main__":

@@ -49,3 +49,23 @@ class NativeReplay(unittest.TestCase):
                     dict(prefix=hops, cycle=[])):
             with self.assertRaises(ValueError):
                 terminal_indices(self.graph, bad)
+
+    @unittest.skipUnless(shutil.which("rustc"), "requires rustc")
+    def test_graph_regeneration_detects_false_contract(self):
+        from rattlec.replay import validate_graph
+        from rattlec.state_contracts import annotate
+        artifact = Path(os.environ["RATTLEC_MIR_SAMPLES"]) / "split_pair" / "crate.rtb"
+        report = analyze(artifact)
+        self.graph.update(backend="upstream-mir", compiler=report["compiler"],
+                          artifact_sha256=report["artifact_sha256"])
+        annotate(self.graph, [], ["X == 3"])
+        validate_graph(self.graph, artifact)
+        self.graph["states"][0]["props"].remove("contracts_ok")
+        with self.assertRaisesRegex(ValueError, "graph differs"):
+            validate_graph(self.graph, artifact)
+
+    def test_cutoff_is_not_terminal(self):
+        from tools.native_matrix import bounded
+        self.graph["edges"].pop(0)
+        with self.assertRaisesRegex(ValueError, "missing schedule"):
+            bounded(self.graph)
