@@ -30,22 +30,49 @@ def paths(graph):
     return result
 
 
+def bounded(graph, depth=6):
+    """Enumerate every terminal path and every still-running prefix up to depth."""
+    outgoing = [[] for _ in graph["states"]]
+    for i, edge in enumerate(graph["edges"]):
+        outgoing[edge["from"]].append(i)
+    groups = {False: [], True: []}
+
+    def visit(state, trace):
+        done = set(graph["states"][state]["props"])
+        active = {t for t in graph["threads"] if "done_" + t not in done}
+        if not active or len(trace) == depth:
+            groups[bool(active)].append(trace)
+            return
+        edges = outgoing[state]
+        if len(edges) != len(active) or {graph["edges"][i]["thread"] for i in edges} != active:
+            raise ValueError("graph cutoff or missing schedule before requested depth")
+        for i in edges:
+            visit(graph["edges"][i]["to"], trace + [i])
+
+    visit(graph["initial"], [])
+    return groups
+
+
 def check(root, pair):
     folder = root / "_".join(pair)
     source, artifact = folder / "source.rt", folder / "crate.rtb"
     validate_map(source, artifact, json.loads((folder / "contracts.json").read_text()))
-    graph = explore(lower_mir(analyze(artifact)), modulus=2**32)
+    graph = explore(lower_mir(analyze(artifact)), modulus=2**32, limit=512)
     if graph["threads"] != list(pair):
         raise ValueError(f"wrong worker order for {pair}")
     graph["harness"] = "main::join"
-    return replay_many(source.read_text(), graph, paths(graph))
+    groups = bounded(graph)
+    if pair in FIXED and sorted(groups[False]) != sorted(paths(graph)):
+        raise ValueError("incomplete fixed-length schedule coverage")
+    return {("prefix" if prefix else "terminal"):
+            replay_many(source.read_text(), graph, traces, prefix=prefix)
+            for prefix, traces in groups.items() if traces}
 
 
 if __name__ == "__main__":
     root = Path(sys.argv[1])
-    results = {"_".join(p): check(root, p) for p in FIXED}
-    count = sum(map(len, results.values()))
-    if len(results) != 55 or count != 330:
-        raise ValueError("expected 55 pairs and 330 schedules")
-    print(f"{count} native schedules matched across {len(results)} pairs")
+    results = {"_".join(p): check(root, p) for p in MATRIX}
+    for kind in ("terminal", "prefix"):
+        count = sum(len(row.get(kind, [])) for row in results.values())
+        print(f"{count} native {kind} schedules matched across {len(results)} pairs")
     (root / "native-matrix.json").write_text(json.dumps(results, indent=2) + "\n")

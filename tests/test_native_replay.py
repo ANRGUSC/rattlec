@@ -35,3 +35,17 @@ class NativeReplay(unittest.TestCase):
         replay(self.source, self.graph, self.indices)
         with self.assertRaisesRegex(ValueError, "native events differ"):
             replay(self.source.replace("old + 1", "old + 2"), self.graph, self.indices)
+
+    def test_completion_may_begin_in_prefix(self):
+        from rattlec.replay import terminal_indices
+        hops = [dict(self.graph["edges"][i], edge=i) for i in self.indices]
+        end = hops[-1]["to"]
+        stop = {"from": end, "to": end, "edge": None, "action": "stutter"}
+        for prefix in (hops, hops + [stop, stop]):
+            self.assertEqual(terminal_indices(self.graph, dict(prefix=prefix, cycle=[stop])), self.indices)
+        for bad in (dict(prefix=[], cycle=[dict(stop, **{"from": 0, "to": 0})]),
+                    dict(prefix=hops, cycle=[dict(stop, to=0)]),
+                    dict(prefix=hops[:-1], cycle=hops[-1:]),
+                    dict(prefix=hops, cycle=[])):
+            with self.assertRaises(ValueError):
+                terminal_indices(self.graph, bad)

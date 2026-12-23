@@ -11,8 +11,8 @@ from .frontend import erase
 from .contract_map import validate_map
 
 
-def schedule(graph, indices):
-    if not graph["complete"] or graph.get("harness") != "main::join":
+def schedule(graph, indices, *, prefix=False):
+    if (not graph["complete"] and not prefix) or graph.get("harness") != "main::join":
         raise ValueError("expected a complete joined MIR graph")
     words = sorted(graph["machines"]["initial"])
     if not words or any(not re.fullmatch("[A-Z][A-Z0-9_]*", name) for name in words):
@@ -40,7 +40,7 @@ def schedule(graph, indices):
         if len(names) != 1:
             raise ValueError("unresolved MIR event")
         expected.append(f"{worker} {action} {names.pop()} {snapshot(current)}")
-    if any(e["from"] == current for e in graph["edges"]):
+    if not prefix and any(e["from"] == current for e in graph["edges"]):
         raise ValueError("replay requires a terminating trace")
     return words, plan, expected
 
@@ -49,9 +49,9 @@ def replay(source, graph, indices):
     return replay_many(source, graph, [indices])[0]
 
 
-def replay_many(source, graph, traces):
+def replay_many(source, graph, traces, *, prefix=False):
     """Compile once, but start a clean process for every schedule."""
-    words, _, _ = schedule(graph, traces[0])
+    words, _, _ = schedule(graph, traces[0], prefix=prefix)
     ir = lower(source)
     if ir["initial"] != graph["machines"]["initial"] or [w["name"] for w in ir["threads"]] != graph["threads"]:
         raise ValueError("source workers or initial words differ")
@@ -73,13 +73,59 @@ fn word_name(w: &AtomicU32) -> &'static str {{ {names} panic!("unknown word") }}
                        input=program, text=True, check=True, timeout=60)
         outcomes = []
         for indices in traces:
-            _, plan, expected = schedule(graph, indices)
-            observed = subprocess.run([exe, *map(str, plan)], capture_output=True,
+            _, plan, expected = schedule(graph, indices, prefix=prefix)
+            observed = subprocess.run([exe, "prefix" if prefix else "terminal", *map(str, plan)], capture_output=True,
                                       text=True, timeout=5, check=True)
             if observed.stderr or observed.stdout.splitlines() != expected:
                 raise ValueError(f"native events differ: expected {expected}, saw {observed.stdout!r}")
             outcomes.append(expected)
         return outcomes
+
+
+def validate_graph(graph, artifact):
+    """Recompute transitions and predicate results before trusting a witness."""
+    from .extract import explore
+    from .graph_mir import lower_mir
+    from .mir_analysis import analyze
+    from .state_contracts import annotate
+
+    analysis = analyze(artifact)
+    model = lower_mir(analysis)
+    fresh = explore(model, source=graph["source"], modulus=graph["bounds"]["modulus"],
+                    limit=graph["bounds"]["state_limit"])
+    fresh.update(backend="upstream-mir", compiler=analysis["compiler"],
+                 artifact_sha256=analysis["artifact_sha256"], harness="main::join")
+    clauses = graph["contracts"]["clauses"]
+    annotate(fresh, *([c["predicate"] for c in clauses if c["kind"] == kind]
+                      for kind in ("invariant", "ensures")))
+    if fresh != graph:
+        raise ValueError("graph differs from regenerated MIR transitions or contracts")
+
+
+def terminal_indices(graph, report):
+    """Terminal completion can start in the prefix, before the lasso cycle."""
+    state = graph["initial"]
+    active = {edge["from"] for edge in graph["edges"]}
+    indices = []
+    if not report["cycle"]:
+        raise ValueError("missing terminal cycle")
+    for part in ("prefix", "cycle"):
+        for hop in report[part]:
+            index = hop["edge"]
+            if hop["from"] != state:
+                raise ValueError("disconnected witness")
+            if index is None:
+                if state in active or hop["to"] != state or hop["action"] != "stutter":
+                    raise ValueError("invalid terminal completion")
+                continue
+            if part == "cycle" or type(index) is not int or not 0 <= index < len(graph["edges"]):
+                raise ValueError("expected finite prefix and terminal stuttering cycle")
+            edge = graph["edges"][index]
+            if any(hop[k] != edge[k] for k in ("from", "to", "thread", "action")):
+                raise ValueError("witness does not match graph")
+            state = edge["to"]
+            indices.append(index)
+    return indices
 
 
 def main():
@@ -98,15 +144,14 @@ def main():
     validate_map(args.source, args.source.with_name("crate.rtb"), metadata)
     if graph["artifact_sha256"] != metadata["artifact_sha256"] or not graph.get("contracts"):
         parser.error("expected matching source and contract graph")
+    validate_graph(graph, args.source.with_name("crate.rtb"))
     # Obtain edge IDs from the checker, never trust the human-readable prefix.
     checked = subprocess.run([args.checker, args.graph, "--always", "contracts_ok",
                               "--replay", args.report], capture_output=True, text=True, timeout=60)
     if checked.returncode != 1:
         parser.error("SRTL rejected the saved counterexample")
     report = json.loads(checked.stdout)
-    if not report["cycle"] or any(e["edge"] is not None for e in report["cycle"]):
-        parser.error("only terminal stuttering cycles are supported")
-    events = replay(args.source.read_text(), graph, [e["edge"] for e in report["prefix"]])
+    events = replay(args.source.read_text(), graph, terminal_indices(graph, report))
     print(json.dumps({"native_events": events, "matched": True}))
 
 

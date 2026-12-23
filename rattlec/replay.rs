@@ -4,7 +4,7 @@ use std::sync::{Condvar, Mutex};
 
 static PLAN: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| {
     std::env::args()
-        .skip(1)
+        .skip(2)
         .map(|x| x.parse().unwrap())
         .collect()
 });
@@ -27,6 +27,11 @@ impl AtomicU32 {
         let (value, op) = run(&self.0);
         println!("{} {} {} {:?}", worker, op, word_name(self), snapshot());
         *i += 1;
+        if *i == PLAN.len() && std::env::args().nth(1).as_deref() == Some("prefix") {
+            // An infinite worker has no join point. End only this child process.
+            std::io::Write::flush(&mut std::io::stdout()).unwrap();
+            std::process::exit(0);
+        }
         READY.notify_all();
         value
     }
