@@ -33,6 +33,12 @@ jobs:
           cargo build --locked --manifest-path model-checker/Cargo.toml
           python3 -m tools.check_demos --mir-samples target/analysis
           python3 -m tools.check_state_contracts
+      - name: Reproduce the SRTL violation on native threads
+        run: |
+          set -eo pipefail
+          RATTLEC_MIR_SAMPLES=target/analysis python3 -m unittest tests.test_native_replay -v
+          case_dir=target/analysis/split_pair
+          python3 -m rattlec.replay "$case_dir/source.rt" "$case_dir/safety.json" "$case_dir/safety.report.json" | tee "$case_dir/native.json"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
